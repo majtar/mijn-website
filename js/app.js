@@ -56,12 +56,15 @@ function journaal(){const j=[];
   else if(r.dagboek==='memoriaal'){p(r.debet,r.bedrag);p(r.credit,-r.bedrag)}
   else if(r.dagboek==='activa'){const t=peil();for(let m=maand(r.datum),v=0;m<=maand(t);m++){const d=`${Math.floor(m/12)}-${String(m%12+1).padStart(2,'0')}-01`,n=afschr(r,d),c=n-v;v=n;if(c){j.push({datum:d,dagboek:'activa',oms:r.naam,rek:'4900',c},{datum:d,dagboek:'activa',oms:r.naam,rek:'0150',c:-c})}}}
   else{const i=IN.includes(r.soort),t=i?1:-1;p(r.dagboek==='kas'?'1000':r.tegen||'1100',t*r.bedrag);
-   if(r.soort==='omzet'){p(r.rek>='8000'?r.rek:'8000',b-r.bedrag);p('1650',-b)}
+   if(r.delen)r.delen.forEach(d=>p(d.rek,-t*d.bedrag));
+   else if(r.soort==='omzet'){p(r.rek>='8000'?r.rek:'8000',b-r.bedrag);p('1650',-b)}
    else if(r.soort==='kosten'){p(r.rek||'4500',r.bedrag-b);p('1500',b)}
    else p((regels.find(x=>x.id===r.factuur)||{}).dagboek==='verkoop'?'1300':(regels.find(x=>x.id===r.factuur)||{}).dagboek==='inkoop'?'1600':{ontvangst:'1300',betaling:'1600',prive_in:'0600',prive_uit:'0600',tr_in:'1200',tr_uit:'1200'}[r.soort]||r.rek||'4500',-t*r.bedrag)}
  }return j}
 const saldo=(j,rek,van,tot)=>j.reduce((s,x)=>s+(x.rek===rek&&x.datum>=van&&x.datum<=tot?x.c:0),0);
-const betaald_=f=>regels.filter(x=>x.factuur===f.id).reduce((s,x)=>s+x.bedrag,0)*(f.bedrag<0?-1:1);
+/* Gesplitste betaling: delen=[{factuur?,rek,bedrag}], samen het bedrag van de mutatie. Een deel tegen de richting in (creditnota, kosten) is negatief. */
+const deelTeken=(x,d)=>(d.rek==='1300')===IN.includes(x.soort)?1:-1;
+const betaald_=f=>regels.filter(x=>x.factuur===f.id).reduce((s,x)=>s+x.bedrag,0)*(f.bedrag<0?-1:1)+regels.reduce((s,x)=>s+(x.delen||[]).reduce((t,d)=>t+(d.factuur===f.id?deelTeken(x,d)*d.bedrag:0),0),0);
 /* Creditnota: wordt eerst verrekend met het openstaande deel van de oorspronkelijke factuur */
 const verrekend=(f,c)=>Math.min(Math.max(f.bedrag-betaald_(f),0),-c.bedrag);
 const openBedrag=f=>{const b=betaald_(f);let o=b?f.bedrag-b:f.betaald?0:f.bedrag;const c=regels.find(x=>x.creditVan===f.id),orig=f.creditVan&&regels.find(x=>x.id===f.creditVan);if(c)o-=verrekend(f,c);if(orig)o+=verrekend(orig,f);return o};
@@ -116,10 +119,10 @@ function teken(){
  if(fac||geld){const o=tab==='verkoop'?VERK:tab==='inkoop'?INK:{...VERK,...INK};h+=veld('Btw-soort',`<select name="bs">${Object.entries(o).map(([k,v])=>`<option value="${k}"${(r.bs||'nl')===k?' selected':''}>${v}</option>`).join('')}</select>`)}
  if(tab==='verkoop')h+=inp('Btw-nummer klant (EU)','btwnr',r.btwnr);
  h+=`<button class="hoofd">${bewerk?'Wijziging opslaan':'Regel boeken'}</button>${bewerk?'<button type="button" data-annuleer>Annuleren</button>':''}</form>`;
- const l=lijst(tab).filter(x=>tab!=='bank'||(x.tegen||'1100')===bankRek),act=x=>(((x.dagboek==='verkoop'||x.dagboek==='inkoop')&&!x.creditVan&&!regels.some(y=>y.creditVan===x.id))?`<button data-credit="${x.id}">Crediteren</button> `:'')+(x.dagboek==='verkoop'?`<button data-pdf="${x.id}">PDF</button> `:'')+`<button data-wijzig="${x.id}">Wijzig</button> <button data-weg="${x.id}">Verwijder</button>`;
+ const l=lijst(tab).filter(x=>tab!=='bank'||(x.tegen||'1100')===bankRek),act=x=>(((x.dagboek==='verkoop'||x.dagboek==='inkoop')&&!x.creditVan&&!regels.some(y=>y.creditVan===x.id))?`<button data-credit="${x.id}">Crediteren</button> `:'')+(x.dagboek==='verkoop'?`<button data-pdf="${x.id}">PDF</button> `:'')+(geld&&['ov_in','ov_uit','ontvangst','betaling'].includes(x.soort)?`<button data-splits="${x.id}">${x.delen?'Splitsing wijzigen':'Splitsen'}</button> `:'')+(x.delen?'':`<button data-wijzig="${x.id}">Wijzig</button> `)+`<button data-weg="${x.id}">Verwijder</button>`;
  if(fac)h+=tabel(['Datum','Nummer','Relatie','Rekening','Btw','Incl. btw','Open',''],l.map(x=>tr(dat(x),esc(x.nr),esc(x.naam),REK[x.rek||(tab==='inkoop'?'4500':'8000')],btw(x),x.bedrag,openBedrag(x),act(x))).join(''));
  else if(geld){const k=tab==='kas'?'1000':bankRek,j=journaal(),[a]=grens();let t=j.reduce((s,x)=>s+(x.rek===k&&x.datum<a?x.c:0),0);const begin=t;
-  h+=tabel(['Datum','Soort','Omschrijving','Debet','Credit','Saldo',''],(begin?tr('','Beginsaldo','','','',begin,''):'')+l.map(x=>{const i=IN.includes(x.soort);t+=i?x.bedrag:-x.bedrag;return tr(dat(x),SOORT[x.soort]+(x.factuur?' ✔':''),esc(x.oms),i?x.bedrag:'',i?'':x.bedrag,t,act(x))}).join(''),tr('Eindsaldo','','','','',t,''))}
+  h+=tabel(['Datum','Soort','Omschrijving','Debet','Credit','Saldo',''],(begin?tr('','Beginsaldo','','','',begin,''):'')+l.map(x=>{const i=IN.includes(x.soort);t+=i?x.bedrag:-x.bedrag;return tr(dat(x),SOORT[x.soort]+(x.delen?' ✔ gesplitst':x.factuur?' ✔':''),esc(x.oms)+(x.delen?'<br><small>'+x.delen.map(d=>esc((regels.find(y=>y.id===d.factuur)?.nr||REK[d.rek]||d.rek)+' '+eur(d.bedrag))).join('<br>')+'</small>':''),i?x.bedrag:'',i?'':x.bedrag,t,act(x))}).join(''),tr('Eindsaldo','','','','',t,''))}
  else if(tab==='memoriaal')h+=tabel(['Datum','Omschrijving','Debet','Credit','Bedrag',''],l.map(x=>tr(dat(x),esc(x.oms),REK[x.debet],REK[x.credit],x.bedrag,act(x))).join(''));
  else{const p=peil(),som=f=>l.reduce((s,x)=>s+f(x),0),verschil=CODES.filter(k=>k<'0200'&&k!=='0150').reduce((s,k)=>s+saldo(journaal(),k,'0000',p),0)-l.filter(x=>x.datum<=p).reduce((s,x)=>s+x.bedrag,0);
   h+=tabel(['Aangeschaft','Activum','Aanschaf','Afgeschreven','Boekwaarde',''],l.map(x=>tr(dat(x),esc(x.naam)+` (${+x.jaren} jr)`,x.bedrag,afschr(x,p),x.bedrag-afschr(x,p),act(x))).join(''),tr('Totaal','',som(x=>x.bedrag),som(x=>afschr(x,p)),som(x=>x.bedrag-afschr(x,p)),''))
@@ -243,7 +246,7 @@ let bankModus='',bankRek='1100';
 async function werkBij(r,wijziging){const n={...r,...wijziging};if(!await bewaar(n))return;Object.assign(r,n);if(!col)lokaal();teken();$('melding').textContent='Mutatie verwerkt.'}
 function bankFuncties(d){
  const vraag=x=>x.dagboek==='bank'&&x.rek==='2000'&&(x.soort==='ov_in'||x.soort==='ov_uit');
- const teMatchen=regels.filter(x=>x.dagboek==='bank'&&!x.factuur&&(vraag(x)||x.soort==='ontvangst'||x.soort==='betaling')),teVerwerken=regels.filter(vraag);
+ const teMatchen=regels.filter(x=>x.dagboek==='bank'&&!x.factuur&&!x.delen&&(vraag(x)||x.soort==='ontvangst'||x.soort==='betaling')),teVerwerken=regels.filter(vraag);
  const p=document.createElement('div');
  p.innerHTML=`<div class="balk"><button data-modus="match" class="${bankModus==='match'?'hoofd':''}">Matchen (${teMatchen.length})</button><button data-modus="verwerk" class="${bankModus==='verwerk'?'hoofd':''}">Verwerken (${teVerwerken.length})</button><button data-modus="regels" class="${bankModus==='regels'?'hoofd':''}">Terugkerende kosten (${teVerwerken.filter(regelVoor).length})</button></div>`;
  d.append(p);
@@ -257,7 +260,7 @@ function bankFuncties(d){
    f.sort((a,b)=>score(b)-score(a));
    keuze=`<select data-f aria-label="Factuur"><option value="">${f.length?'Kies factuur':'Geen overeenkomst'}</option>${f.map((y,i)=>`<option value="${y.id}"${!i?' selected':''}>${esc(y.nr+' '+y.naam)} (${eur(openBedrag(y))})</option>`).join('')}</select>`}
   else keuze=`<select data-r aria-label="Grootboekrekening"><option value="">Kies rekening</option>${['1300','1600'].map(k=>`<option value="${k}">${k} ${REK[k]}</option>`).join('')}${CODES.filter(k=>!['1300','1600','2000',x.tegen||'1100'].includes(k)).map(k=>`<option value="${k}">${k} ${REK[k]}</option>`).join('')}</select> <select data-post hidden aria-label="Openstaande factuur"></select> <select data-b aria-label="Btw"><option value="0">0%</option><option value="9">9%</option><option value="21">21%</option></select>`;
-  return tr(x.datum,`<div style="white-space:normal;min-width:130px">${esc(x.oms)}</div>`,inkomend?x.bedrag:'',inkomend?'':x.bedrag,keuze,`<button data-doe="${x.id}">${match?'Koppelen':'Verwerken'}</button>`)}).join('');
+  return tr(x.datum,`<div style="white-space:normal;min-width:130px">${esc(x.oms)}</div>`,inkomend?x.bedrag:'',inkomend?'':x.bedrag,keuze,`<button data-doe="${x.id}">${match?'Koppelen':'Verwerken'}</button><div style="margin-top:6px"><button data-splits="${x.id}">Splitsen</button></div>`)}).join('');
  p.insertAdjacentHTML('beforeend',tabel(['Datum','Omschrijving','Debet','Credit',match?'Openstaande factuur':'Rekening en btw',''],rijen)+(match?'':'<p>Kies 1300 Debiteuren of 1600 Crediteuren om de betaling aan een openstaande factuur te koppelen. Voor verlegde of EU-btw gebruik je Wijzig in de lijst hieronder.</p>'));
  p.querySelectorAll('[data-r]').forEach(s=>s.onchange=()=>{const rij=s.closest('tr'),x=regels.find(y=>y.id===rij.querySelector('[data-doe]').dataset.doe),pf=rij.querySelector('[data-post]'),b=rij.querySelector('[data-b]'),aan=s.value==='1300'||s.value==='1600';
   pf.hidden=!aan;b.hidden=aan;if(!aan){pf.innerHTML='';return}b.value='0';pf.innerHTML=postOpties(x,s.value)});
@@ -268,6 +271,44 @@ function bankFuncties(d){
   const soort=inkomend&&rek>='8000'?'omzet':!inkomend&&(rek<'0500'||rek.startsWith('4'))?'kosten':inkomend?'ov_in':'ov_uit';
   if(btwp&&soort.startsWith('ov'))return fout('Btw kan niet bij deze rekening. Kies 0%.');
   werkBij(x,{soort,rek,btw:btwp,bs:'nl'})});
+}
+/* Verdeelt een ontvangst of betaling over meerdere facturen; een restbedrag kan naar een grootboekrekening */
+function splitsen(r){
+ $('splits')?.remove();
+ const inkomend=IN.includes(r.soort),vast=r.bedrag>0,alle=regels;let kant=r.delen?.find(d=>d.factuur)?.rek||(['1300','1600'].includes(r.rek)?r.rek:inkomend?'1300':'1600'),eerste=true;
+ const v=document.createElement('div');v.id='splits';v.setAttribute('role','dialog');v.setAttribute('aria-modal','true');v.setAttribute('aria-label','Betaling splitsen');
+ v.innerHTML=`<div><h3>Betaling splitsen</h3><p>${esc(r.datum)} · ${inkomend?'ontvangen':'betaald'}${vast?` <b>${eur(r.bedrag)}</b>`:''}<br>${esc(r.oms)}</p>${veld('Facturen van',`<select data-kant><option value="1300">Debiteuren</option><option value="1600"${kant==='1600'?' selected':''}>Crediteuren</option></select>`)}<div data-lijst></div>${veld('Restbedrag boeken op (zonder btw)',`<select data-rest><option value="">Geen rest</option>${CODES.filter(k=>!['1300','1600',r.dagboek==='kas'?'1000':r.tegen||'1100'].includes(k)).map(k=>`<option value="${k}">${k} ${REK[k]}</option>`).join('')}</select>`)}<p data-som role="status"></p><p class="min" data-fout role="alert"></p><div class="balk"><button type="button" class="hoofd" data-ok>Splitsing opslaan</button>${r.delen?'<button type="button" data-los>Splitsing ongedaan maken</button>':''}<button type="button" data-dicht>Annuleren</button></div></div>`;
+ document.body.append(v);
+ const q=s=>v.querySelector(s),fout=t=>q('[data-fout]').textContent=t,teken_=()=>(kant==='1300')===inkomend?1:-1;let posten=[];
+ const rijen=()=>[...v.querySelectorAll('[data-deel]')].map(c=>{const p=posten.find(p=>p.f.id===c.dataset.deel),i=c.closest('tr').querySelector('[data-bedrag]');return{p,c,i,b:c.checked?cent(i.value):0}});
+ const stand=()=>{const l=rijen(),som=l.reduce((s,x)=>s+(x.b||0)*x.p.t,0),totaal=vast?r.bedrag:som;return{l,som,totaal,rest:totaal-som}};
+ const toon=()=>{const{som,rest}=stand();q('[data-som]').innerHTML=`Verdeeld: <b>${eur(som)}</b>`+(vast?` · nog te verdelen: <b class="${rest?'min':''}">${eur(rest)}</b>`:'')};
+ const lijst_=()=>{
+  regels=alle.filter(x=>x.id!==r.id);try{posten=regels.filter(f=>f.dagboek===(kant==='1300'?'verkoop':'inkoop')).map(f=>({f,o:openBedrag(f)})).filter(p=>p.o)}finally{regels=alle}
+  posten.forEach(p=>p.t=teken_()*Math.sign(p.o));posten.sort((a,b)=>String(a.f.naam).localeCompare(String(b.f.naam))||a.f.datum.localeCompare(b.f.datum));
+  let aan=new Map();
+  if(eerste&&r.delen)r.delen.forEach(d=>d.factuur&&aan.set(d.factuur,Math.abs(d.bedrag)));
+  else if(vast){const oms=String(r.oms||'').toLowerCase(),opNr=posten.filter(p=>p.f.nr&&new RegExp('(^|[^a-z0-9])'+String(p.f.nr).trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9])').test(oms)),opNaam=posten.filter(p=>naamKlopt(p.f,oms)),som=l=>l.reduce((s,p)=>s+p.t*Math.abs(p.o),0);
+   const l=opNr.length&&som(opNr)<=r.bedrag?opNr:opNaam.length&&som(opNaam)===r.bedrag?opNaam:[];l.forEach(p=>aan.set(p.f.id,Math.abs(p.o)))}
+  q('[data-lijst]').innerHTML=tabel(['','Factuur','Open','Bedrag'],posten.map(({f,o,t})=>tr(`<input type="checkbox" data-deel="${f.id}" aria-label="Factuur ${esc(f.nr)}"${aan.has(f.id)?' checked':''}>`,`<div style="white-space:normal">${esc(f.naam)}<br><small>${esc(f.nr)}</small></div>`,t<0?-Math.abs(o):Math.abs(o),`<input data-bedrag aria-label="Bedrag ${esc(f.nr)}" inputmode="decimal" style="width:88px" value="${aan.has(f.id)?komma(aan.get(f.id)):''}"${aan.has(f.id)?'':' disabled'}>`)).join(''));
+  const rest=eerste&&r.delen?.find(d=>!d.factuur);q('[data-rest]').value=rest?rest.rek:'';eerste=false;toon()};
+ q('[data-kant]').onchange=e=>{kant=e.target.value;lijst_()};
+ q('[data-lijst]').onchange=e=>{const c=e.target.closest('[data-deel]');if(!c)return;const x=rijen().find(x=>x.c===c);x.i.disabled=!c.checked;if(!c.checked)x.i.value='';
+  else{x.i.value='0';const{rest}=stand(),o=Math.abs(x.p.o);x.i.value=komma(vast&&x.p.t>0&&rest>0?Math.min(o,rest):o)}toon()};
+ q('[data-lijst]').oninput=e=>{if(e.target.matches('[data-bedrag]'))toon()};
+ const sluit=()=>{v.remove();document.removeEventListener('keydown',esc_)},esc_=e=>{if(e.key==='Escape')sluit()};document.addEventListener('keydown',esc_);q('[data-dicht]').onclick=sluit;
+ const klaar_=async(n,t)=>{if(!await zet(n))return fout($('melding').textContent);sluit();bewerk=null;formOpen='';teken();$('melding').textContent=t};
+ q('[data-ok]').onclick=async e=>{const{l,totaal,rest}=stand(),rek=q('[data-rest]').value,gekozen=l.filter(x=>x.c.checked);fout('');
+  if(!gekozen.length)return fout('Kies minimaal één factuur.');
+  if(gekozen.some(x=>!(x.b>0)))return fout('Vul bij elke gekozen factuur een geldig bedrag in.');
+  const teveel=gekozen.find(x=>x.b>Math.abs(x.p.o));if(teveel)return fout(`Het bedrag bij ${teveel.p.f.nr} is hoger dan wat openstaat.`);
+  if(!(totaal>0))return fout('Het totaal moet hoger zijn dan nul.');
+  if(rest&&!rek)return fout(`Er is nog ${eur(rest)} niet verdeeld. Pas de bedragen aan of kies een rekening voor de rest.`);
+  const n={...r,bedrag:totaal,btw:0,soort:inkomend?'ontvangst':'betaling',rek:kant,delen:[...gekozen.map(x=>({factuur:x.p.f.id,rek:kant,bedrag:x.p.t*x.b})),...(rest?[{rek,bedrag:rest}]:[])]};delete n.factuur;delete n.bs;
+  if(!n.oms)n.oms='Facturen '+gekozen.map(x=>x.p.f.nr).join(', ');
+  e.target.disabled=true;await klaar_(n,`Betaling verdeeld over ${gekozen.length} ${gekozen.length===1?'factuur':'facturen'}.`);e.target.disabled=false};
+ if(r.delen)q('[data-los]').onclick=()=>{const n={...r,soort:inkomend?'ov_in':'ov_uit',rek:'2000'};delete n.delen;klaar_(n,'Splitsing ongedaan gemaakt. De mutatie staat weer op Vraagposten.')};
+ lijst_();q('[data-kant]').focus();
 }
 /* Open facturen die bij de richting van de mutatie passen; een creditnota draait de richting om */
 function postOpties(x,rek){
@@ -280,7 +321,7 @@ function matchPaneel(p,l){
  const rijen=l.map(x=>{const inkomend=IN.includes(x.soort),f=regels.filter(y=>y.dagboek===(inkomend?'verkoop':'inkoop')&&!gebruikt.has(y.id)&&openBedrag(y)>0&&klopt(y,x.oms,x.bedrag)),y=f.find(y=>naamKlopt(y,x.oms))||f[0];
   if(y)gebruikt.add(y.id);
   const bon=y&&regels.find(b=>b.dagboek==='inbox'&&b.verwerkt===y.id);
-  return tr(y?'':uitroep,bon?`<a href="/_blob/${encodeURIComponent(bon.blob)}" target="_blank" rel="noopener" aria-label="Bijlage">📎</a>`:'',x.datum,esc(x.oms),y?esc(y.nr+' '+y.naam)+(naamKlopt(y,x.oms)?'':'<br><small class="min">Naam wijkt af</small>'):'Geen match',inkomend?x.bedrag:'',inkomend?'':x.bedrag,`<input type="checkbox" aria-label="Match verwerken" ${y?`data-v="${x.id}" data-f="${y.id}" ${naamKlopt(y,x.oms)?'checked':''}`:'disabled'}>`)}).join('');
+  return tr(y?'':uitroep,bon?`<a href="/_blob/${encodeURIComponent(bon.blob)}" target="_blank" rel="noopener" aria-label="Bijlage">📎</a>`:'',x.datum,esc(x.oms),y?esc(y.nr+' '+y.naam)+(naamKlopt(y,x.oms)?'':'<br><small class="min">Naam wijkt af</small>'):`Geen match <button data-splits="${x.id}">Splitsen</button>`,inkomend?x.bedrag:'',inkomend?'':x.bedrag,`<input type="checkbox" aria-label="Match verwerken" ${y?`data-v="${x.id}" data-f="${y.id}" ${naamKlopt(y,x.oms)?'checked':''}`:'disabled'}>`)}).join('');
  p.insertAdjacentHTML('beforeend',tabel(['','','Datum','Omschrijving','Factuur','Debet','Credit','Match'],rijen)+'<p><button class="hoofd" id="verwerkmatch">Aangevinkte matches verwerken</button></p>');
  $('verwerkmatch').onclick=async e=>{const aan=[...p.querySelectorAll('[data-v]:checked')];if(!aan.length){$('melding').textContent='Er is niets aangevinkt.';return}
   e.target.disabled=true;let n=0;
@@ -351,7 +392,7 @@ async function maakPdf(id){
  await toonPdf(p,`factuur-${String(f.nr).replace(/[^\w-]/g,'_')}.pdf`)
 }
 const dicht=d=>(bedrijf.afgesloten||[]).includes(String(d).slice(0,4));
-const kern=r=>JSON.stringify(['datum','bedrag','btw','bs','rek','soort','factuur','debet','credit','nr','naam','rest','jaren','bedragen','lijnen','spr','sprm'].map(k=>r[k]??null));
+const kern=r=>JSON.stringify(['datum','bedrag','btw','bs','rek','soort','factuur','debet','credit','nr','naam','rest','jaren','bedragen','lijnen','spr','sprm','delen'].map(k=>r[k]??null));
 function geblokkeerd(r,weg){if(!PREFIX[r.dagboek])return false;const oud=regels.find(x=>x.id===r.id);if(weg)return dicht(r.datum);if(oud&&kern(oud)===kern(r))return false;return dicht(r.datum)||!!oud&&dicht(oud.datum)}
 function jaarafsluiting(){
  const j=journaal(),jaren=[...new Set(['2026',...j.map(x=>x.datum.slice(0,4))])].sort();
@@ -365,7 +406,7 @@ function jaarafsluiting(){
   try{if(col)await col.doc('bedrijf').set(n);else localStorage.setItem('zzp-bedrijf',JSON.stringify(n));bedrijf=n;teken();$('melding').textContent=`Boekjaar ${y} ${dicht(y)?'afgesloten':'heropend'}.`}catch(e){$('melding').textContent='Niet opgeslagen.'}});
 }
 function geldig(r){const datum=/^\d{4}-\d\d-\d\d$/,getal=v=>v==null||Number.isFinite(v);
- return !!r&&/^[\w-]{1,100}$/.test(r.id)&&(r.dagboek in PREFIX||r.dagboek==='inbox'||r.dagboek==='relatie'||r.dagboek==='offerte'||r.dagboek==='uren'||r.dagboek==='herhaal'||r.dagboek==='regel')&&datum.test(r.datum)&&getal(r.bedrag)&&getal(r.btw)&&getal(r.rest)&&(!r.factuur||/^[\w-]{1,100}$/.test(r.factuur))&&(!r.bedragen||Object.entries(r.bedragen).every(([k,v])=>k in REK&&Number.isFinite(v)));}
+ return !!r&&/^[\w-]{1,100}$/.test(r.id)&&(r.dagboek in PREFIX||r.dagboek==='inbox'||r.dagboek==='relatie'||r.dagboek==='offerte'||r.dagboek==='uren'||r.dagboek==='herhaal'||r.dagboek==='regel')&&datum.test(r.datum)&&getal(r.bedrag)&&getal(r.btw)&&getal(r.rest)&&(!r.factuur||/^[\w-]{1,100}$/.test(r.factuur))&&(!r.delen||Array.isArray(r.delen)&&r.delen.every(d=>d&&d.rek in REK&&Number.isFinite(d.bedrag)&&(!d.factuur||/^[\w-]{1,100}$/.test(d.factuur)))&&r.delen.reduce((s,d)=>s+d.bedrag,0)===r.bedrag)&&(!r.bedragen||Object.entries(r.bedragen).every(([k,v])=>k in REK&&Number.isFinite(v)));}
 function backup(){
  $('inhoud').innerHTML='<p>De back-up bevat alle boekingen, relaties, bedrijfsgegevens en afgesloten jaren. Bestanden in het digitaal archief en je wachtwoord zitten er niet in.</p><p><button class="hoofd" id="bdown">Download back-up</button></p><p><label>Back-up terugzetten<input id="bfile" type="file" accept=".json"></label></p><div id="bvoor"></div>';
  $('bdown').onclick=async()=>{if(!dl){$('melding').textContent='Downloaden is hier niet beschikbaar.';return}
@@ -666,7 +707,9 @@ function openPosten(f){
  wat.onclick=e=>{const b=e.target.closest('[data-wat]');if(!b)return;const k=b.dataset.wat;if(k?el.rek.value!==k:['1300','1600'].includes(el.rek.value)){el.rek.value=k||'4500';el.rek.dispatchEvent(new Event('change',{bubbles:true}))}};
  const toon=()=>{const rek=el.rek.value,deb=rek==='1300',aan=deb||rek==='1600';s.hidden=factuurLabel.hidden=!aan;el.btw.closest('label').hidden=el.bs.closest('label').hidden=aan;wat.querySelectorAll('button').forEach(b=>b.classList.toggle('hoofd',b.dataset.wat===(aan?rek:'')));if(!aan)return;
   const posten=regels.filter(x=>x.dagboek===(deb?'verkoop':'inkoop')&&openBedrag(x)!==0),namen=[...new Map(posten.map(x=>[sleutel(x.naam),x.naam])).values()].sort((a,b)=>a.localeCompare(b));
-  s.innerHTML=`<legend>Openstaande ${deb?'debiteuren':'crediteuren'}</legend><label>${deb?'Debiteur':'Crediteur'}<select data-wie><option value="">${namen.length?'Kies\u2026':'Geen openstaande posten'}</option>${namen.map(n=>`<option value="${esc(sleutel(n))}">${esc(n)}</option>`).join('')}</select></label><div data-lijst style="grid-column:1/-1;overflow-x:auto"></div>`;
+  s.innerHTML=`<legend>Openstaande ${deb?'debiteuren':'crediteuren'}</legend><label>${deb?'Debiteur':'Crediteur'}<select data-wie><option value="">${namen.length?'Kies\u2026':'Geen openstaande posten'}</option>${namen.map(n=>`<option value="${esc(sleutel(n))}">${esc(n)}</option>`).join('')}</select></label><button type="button" data-meer>Meerdere facturen in één betaling</button><div data-lijst style="grid-column:1/-1;overflow-x:auto"></div>`;
+  s.querySelector('[data-meer]').onclick=()=>{const c=el.bedrag.value.trim()?cent(el.bedrag.value):0;if(c===null||c<0||!el.datum.value)return $('melding').textContent='Vul een geldige datum en een geldig bedrag in, of laat het bedrag leeg.';
+   const oud=regels.find(x=>x.id===bewerk);splitsen({...oud,id:oud?oud.id:nieuwId('b'),dagboek:tab,...(tab==='bank'?{tegen:oud?.tegen||bankRek}:{}),datum:el.datum.value,oms:el.oms.value.trim(),bedrag:c,btw:0,soort:deb?'ontvangst':'betaling',rek})};
   if(namen.length)s.querySelector('[data-wie] option').textContent=`Alle (${posten.length} open)`;
   const wie=s.querySelector('[data-wie]'),lijst_=s.querySelector('[data-lijst]');
   wie.onchange=()=>{const l=posten.filter(x=>!wie.value||sleutel(x.naam)===wie.value).sort((a,b)=>a.datum.localeCompare(b.datum));
@@ -727,7 +770,7 @@ function handleiding(){
  ['Mollie (voorbereiding)',['Mollie is nog niet gekoppeld.','Maak in Mollie een betaallink en plak die bij Beheer, Mollie bij de juiste factuur.','De link komt op de PDF en in de herinnering.','Importeer uitbetalingen bij Bank op rekening Mollie (1150) en verwerk de overboeking op 1200 Kruisposten.','Vul nooit een API-sleutel in het pakket in.']],
  ['SEPA-incasso',['Leg bij Relaties het IBAN, machtigingskenmerk en de datum van de machtiging vast.','Ga naar SEPA-incasso, vul je eigen IBAN en incassant-ID in en kies de facturen.','Upload het bestand bij je bank. De ontvangst verwerk je daarna via de bankimport.']],
  ['3. Digitaal archief',['Vul eerst je bedrijfsnaam in en upload daarna facturen of bonnen (PDF of foto).','Controleer dagboek en rekening en klik op Automatisch boeken. Alleen regels met ✔ Klaar worden geboekt.','Staat er een reden bij, klik dan op Boeken en voer zelf in.','Investering op rekening 0110 t/m 0140 (zoals een auto): bij automatisch boeken komt deze ook bij Vaste activa, met 5 jaar en restwaarde 0. Pas dit zo nodig aan.','Alleen PDF-bestanden met echte tekst worden eenvoudig uitgelezen, foto’s en scans voer je zelf in. Controleer elk voorstel.','Kies Kas alleen voor contant betaalde bonnen.']],
- ['4. Bank',['Importeer een MT940- of CAMT.053-bestand (eerst uitpakken als het een zip is).','Matchen: het factuurnummer moet in de omschrijving staan en het bedrag gelijk zijn aan het openstaande bedrag. Klopt ook de naam, dan staat het vinkje aan. Wijkt de naam af, controleer dan en vink zelf aan. Klik daarna op Aangevinkte matches verwerken.','Bij importeren wordt alleen automatisch gekoppeld als nummer, bedrag en naam kloppen.','Deelbetaling of afwijkend bedrag: koppel via Wijzig, bij Bij factuur betaling.','Verwerken: kies voor de overige mutaties een rekening en btw. Bij 1300 Debiteuren en 1600 Crediteuren kies je de openstaande factuur; een deelbetaling mag.','Vergelijk daarna het banksaldo met je bankafschrift.','Mollie: kies bij Rekening Mollie (1150) en importeer de MT940 uit Mollie.','Uitbetaling van Mollie naar je bank: verwerk beide kanten op 1200 Kruisposten. Mollie-kosten op 4800.']],
+ ['4. Bank',['Importeer een MT940- of CAMT.053-bestand (eerst uitpakken als het een zip is).','Matchen: het factuurnummer moet in de omschrijving staan en het bedrag gelijk zijn aan het openstaande bedrag. Klopt ook de naam, dan staat het vinkje aan. Wijkt de naam af, controleer dan en vink zelf aan. Klik daarna op Aangevinkte matches verwerken.','Bij importeren wordt alleen automatisch gekoppeld als nummer, bedrag en naam kloppen.','Deelbetaling of afwijkend bedrag: koppel via Wijzig, bij Bij factuur betaling.','Eén betaling voor meerdere facturen: klik op Splitsen, vink de facturen aan en controleer de bedragen. Een verschil, zoals kosten van Mollie of een betalingsverschil, boek je op een rekening naar keuze. Via Splitsing wijzigen pas je het aan of maak je het ongedaan.','Verwerken: kies voor de overige mutaties een rekening en btw. Bij 1300 Debiteuren en 1600 Crediteuren kies je de openstaande factuur; een deelbetaling mag.','Vergelijk daarna het banksaldo met je bankafschrift.','Mollie: kies bij Rekening Mollie (1150) en importeer de MT940 uit Mollie.','Uitbetaling van Mollie naar je bank: verwerk beide kanten op 1200 Kruisposten. Mollie-kosten op 4800.']],
  ['5. Kas en memoriaal',['Debet is geld erbij, Credit is geld eraf.','Betaalde factuur: kies Factuur ontvangen of Factuur betaald, en de factuur.','Memoriaal: kies een debet- en een creditrekening.','Investering: boek de aankoop op vaste activa en voeg hem toe bij Vaste activa.','Vaste activa: vul aanschafbedrag, restwaarde en looptijd in. De afschrijving wordt automatisch per maand geboekt.']],
  ['6. Btw en buitenland',['Kies bij buitenlandse of verlegde btw de juiste Btw-soort.','Bij verlegde btw vul je het bedrag zonder btw in en kies je 21% of 9%.','Bij verkoop aan een EU-ondernemer is het btw-nummer verplicht.','Kies bij Bedrijfsgegevens het btw-stelsel. Bij kasstelsel telt de btw op binnenlandse verkoop mee op de betaaldatum; koppel elke betaling aan de factuur.','KOR en verkoop aan EU-particulieren (OSS) zijn niet verwerkt.']],
  ['Factuurstelsel en kasstelsel (Belastingdienst)',['<b>Factuurstelsel:</b> je geeft de btw op verkopen aan in het tijdvak van de factuurdatum, ook als de klant nog niet heeft betaald. Dit is de hoofdregel. Ontvang je vooraf een betaling, dan is de btw bij ontvangst verschuldigd.','<b>Kasstelsel:</b> je geeft de btw aan in het tijdvak waarin je de betaling ontvangt.','<b>Verplicht kasstelsel:</b> onder meer winkeliers en webwinkels, marktkooplieden, schoenmakers (reparatie), kappers, glazenwassers, wasserijen, fietsenmakers, schoonheidsverzorging, behangers, stoffeerders, horeca, autorijscholen en advocaten met een eenpraktijk. Ook wie meer dan 90% levert vanuit een inrichting voor particulieren.','<b>Kasstelsel op verzoek:</b> lever je langer dan 1 kalenderjaar voor ten minste 80% aan particulieren, dan kun je het bij je belastingkantoor aanvragen. Je moet dit met je omzet kunnen aantonen.','Val je onder het kasstelsel, dan kun je ervan afzien. Dat moet duidelijk uit je administratie blijken.','<b>Voorbelasting:</b> ook bij het kasstelsel trek je btw op inkopen af op basis van de ontvangen factuur.','<b>Niet betaald:</b> bij het factuurstelsel kun je de btw van een oninbare factuur terugvragen, uiterlijk 1 jaar na de uiterste betaaldatum. Afgetrokken btw op een inkoop die je na 1 jaar niet hebt betaald, betaal je terug. Het pakket doet deze correcties niet automatisch.','Wijzig je het stelsel tijdens een boekjaar, dan krijg je een waarschuwing. Controleer eerst de ingediende aangiften en openstaande facturen.','Controleer je situatie altijd op belastingdienst.nl voordat je een stelsel kiest of wijzigt.']],
@@ -822,7 +865,7 @@ function omzetBtw(){
  const dir=regels.filter(x=>x.soort==='omzet'),v=regels.filter(x=>x.dagboek==='verkoop');
  if(bedrijf.stelsel!=='kas')return[...v,...dir];
  return[...dir,...v.flatMap(f=>{if((f.bs&&f.bs!=='nl')||f.bedrag<0&&!f.creditVan)return[f];const teken_=f.bedrag<0?-1:1;let rest=Math.abs(f.bedrag);
-  return regels.filter(p=>p.factuur===f.id).sort((a,b)=>a.datum.localeCompare(b.datum)).map(p=>{const b=Math.min(rest,p.bedrag);rest-=b;return{...f,datum:p.datum,bedrag:teken_*b}})})];
+  return regels.flatMap(p=>p.factuur===f.id?[p]:(p.delen||[]).filter(d=>d.factuur===f.id).map(d=>({datum:p.datum,bedrag:Math.abs(d.bedrag)}))).sort((a,b)=>a.datum.localeCompare(b.datum)).map(p=>{const b=Math.min(rest,p.bedrag);rest-=b;return{...f,datum:p.datum,bedrag:teken_*b}})})];
 }
 function rapport(){
  const j=journaal(),[van,tot]=grens(),som=a=>a.reduce((s,x)=>s+x,0);
@@ -853,6 +896,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  else if(d.wijzig){bewerk=d.wijzig;teken();scrollTo(0,0)}
  else if(d.kaart){kaartRek=d.kaart;tab='kaart';teken();scrollTo(0,0)}
  else if(d.pdf)maakPdf(d.pdf)
+ else if(d.splits)splitsen(regels.find(x=>x.id===d.splits));
  else if(d.credit){if(!d.zeker){d.zeker=1;b.textContent='Zeker weten?';return}b.disabled=true;const o=regels.find(x=>x.id===d.credit),n={...o,id:nieuwId('c'),datum:vandaag(),nr:o.nr+'-C',creditVan:o.id,bedrag:-o.bedrag,oms:'Creditering factuur '+o.nr};delete n.boekstuk;delete n.lijnen;delete n.incasso;delete n.betaald;if(await zet(n)){teken();$('melding').textContent='Creditnota '+n.nr+' geboekt.'}}
  else if(d.nieuw){nieuw=d.nieuw;bewerk=null;teken();scrollTo(0,0)}
  else if('annuleer'in d){bewerk=null;teken()}
