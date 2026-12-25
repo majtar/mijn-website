@@ -53,3 +53,7 @@ Voeg je een bestand toe dat offline nodig is, zet het dan ook in `SCHIL` in `sw.
 - Facturen uitlezen met AI. Tekst-pdf's worden eenvoudig uitgelezen; foto's en scans voer je zelf in. In `js/app.js` staat de aansluiting klaar (`sample`), de aanroep hoort op de server zodat de sleutel geheim blijft.
 - Mollie-koppeling, e-mail versturen en automatische bankkoppeling.
 - Wachtwoordherstel per e-mail (nu via de herstelcode).
+
+## Website automatisch bijwerken
+
+`.github/workflows/website.yml` draait bij elke push naar een `claude/`-branch. De robot controleert de code, zoekt naar testcijfers en draait de tests. Is alles goed, dan zet hij de versie op `main` en bouwt GitHub Pages de website opnieuw. Gaat er iets mis, dan blijft de website zoals hij is.

@@ -1,0 +1,35 @@
+# Test elke nieuwe versie en zet hem daarna automatisch op de website.
+name: Website bijwerken
+on:
+  push:
+    branches: ['claude/**']
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: website
+  cancel-in-progress: false
+jobs:
+  plaatsen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Code controleren
+        run: for f in js/*.js sw.js config.js; do node --check "$f"; done
+      - name: Geen testcijfers en geen ontbrekende bestanden
+        run: node server/controle.mjs
+      - name: Tests
+        run: npm test
+      # Geen force: is main verder dan deze versie, dan stopt de robot en blijft de website zoals hij is.
+      - name: Op main zetten
+        run: git push origin HEAD:main
+      - name: Website opnieuw bouwen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds"
