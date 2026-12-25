@@ -24,7 +24,7 @@ function wijzig(methode,id,body){
  wachtrij=p.catch(()=>{});return p;
 }
 const serverCol={doc:id=>({set:r=>wijzig('PUT',id,r),delete:()=>wijzig('DELETE',id)})};
-const serverArchief={upload:f=>api('POST','api/bestanden',f),delete:id=>api('DELETE','api/bestanden/'+encodeURIComponent(id))};
+const serverArchief={get:async id=>{const r=await fetch('_blob/'+encodeURIComponent(id));return r.ok?r.blob():null},upload:f=>api('POST','api/bestanden',f),delete:id=>api('DELETE','api/bestanden/'+encodeURIComponent(id))};
 async function serverStart(){
  dl=lokaalDl;$('csv').hidden=false;
  try{const ik=await api('GET','api/ik');ik.email?await serverLaden():toonAccount(ik.registratie?'nieuw':'login',ik.registratie)}

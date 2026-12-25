@@ -1,6 +1,6 @@
 /* Netwerk eerst, cache als er geen verbinding is. Boekingen en documenten van de server komen nooit in de cache. */
-const CACHE='nassau-v4',CACHES='nassau-';
-const SCHIL=['./','config.js','css/app.css','js/server.js','js/app.js','manifest.webmanifest','icons/icon-192.png','vendor/jspdf.umd.min.js','vendor/pdf.min.js','vendor/pdf.worker.min.js','vendor/fonts/ibm-plex-sans-latin-400-normal.woff2','vendor/fonts/ibm-plex-sans-latin-600-normal.woff2'];
+const CACHE='nassau-v5',CACHES='nassau-';
+const SCHIL=['./','config.js','css/app.css','js/server.js','js/autopilot.js','js/app.js','manifest.webmanifest','icons/icon-192.png','vendor/jspdf.umd.min.js','vendor/pdf.min.js','vendor/pdf.worker.min.js','vendor/fonts/ibm-plex-sans-latin-400-normal.woff2','vendor/fonts/ibm-plex-sans-latin-600-normal.woff2'];
 const URLS=new Set(SCHIL.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SCHIL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(l=>Promise.all(l.filter(k=>k.startsWith(CACHES)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

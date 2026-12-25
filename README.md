@@ -38,6 +38,7 @@ Overstappen vanuit de browserversie: download daar een back-up (Beheer, Back-up 
 ## Indeling
 
 - `index.html`, `css/`, `js/app.js`: de app
+- `js/autopilot.js`: facturen uitlezen, controleren en boeken
 - `js/server.js`: koppeling met de server (account, opslag, documenten)
 - `config.js`: kiest browser- of servermodus; de server stuurt zijn eigen versie
 - `sw.js`, `manifest.webmanifest`, `icons/`: installeren als app en offline gebruik
