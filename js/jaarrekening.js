@@ -69,18 +69,37 @@ function ingediend(k){
  return l.includes(q[1])||[2,1,0].every(i=>l.includes(`${q[1]}-${String(q[2]*3-i).padStart(2,'0')}`));
 }
 async function aangifteGedaan(k,terug){
- const l=(bedrijf.aangiftes||[]).filter(x=>x!==k),b={...bedrijf.aangiftebedrag};delete b[k];if(!terug){l.push(k);b[k]=btwSaldo(k)}
+ const l=(bedrijf.aangiftes||[]).filter(x=>x!==k),b={...bedrijf.aangiftebedrag};delete b[k];if(!terug){l.push(k);b[k]=btwRond(k)}
  return bewaarBedrijf({...bedrijf,aangiftes:l,aangiftebedrag:b});
 }
+/* Het bedrag zoals het in de aangifte hoort: hele euro's, in centen */
+const btwRond=k=>{const t=tijdvak(k);return rondAangifte(btwCijfers(t.van,t.tot)).totaal*100};
 /* Verschil tussen de ingediende aangifte en de boekhouding van nu */
-const suppletie=k=>bedrijf.aangiftebedrag?.[k]===undefined?0:btwSaldo(k)-bedrijf.aangiftebedrag[k];
+const suppletie=k=>bedrijf.aangiftebedrag?.[k]===undefined?0:btwRond(k)-bedrijf.aangiftebedrag[k];
+/* Btw-correcties via memoriaal, zoals privégebruik. Verschuiven tussen btw-rekeningen en 1670 (voorgaande jaren) tellen niet mee. */
+const btwMemo=y=>regels.filter(x=>x.dagboek==='memoriaal'&&x.datum.startsWith(y)).reduce((s,x)=>{const d=BTWREK.includes(x.debet),c=BTWREK.includes(x.credit);return d===c||(d?x.debet:x.credit)==='1670'?s:s+(d?-x.bedrag:x.bedrag)},0);
+function suppletieJaar(y){
+ const l=bedrijf.aangiftes||[],vakken=l.includes(y)?[y]:[1,2,3,4].flatMap(q=>{const m=[2,1,0].map(i=>`${y}-${String(q*3-i).padStart(2,'0')}`);return!l.includes(`${y} Q${q}`)&&m.some(k=>l.includes(k))?m:[`${y} Q${q}`]});
+ const rijen=vakken.map(k=>{const nu=btwRond(k),gedaan=l.includes(k),a=gedaan?bedrijf.aangiftebedrag?.[k]:undefined;return{k,naam:tijdvak(k).naam,nu,gedaan,aangegeven:a,verschil:a===undefined?0:nu-a}}).filter(r=>r.gedaan||r.nu);
+ const memo=Math.trunc(btwMemo(y)/100)*100||0,totaal=rijen.reduce((s,r)=>s+r.verschil,0)+memo,al=bedrijf.suppleties?.[y]||0;
+ return{rijen,memo,totaal,al,rest:totaal-al,open:rijen.filter(r=>!r.gedaan),onbekend:rijen.filter(r=>r.gedaan&&r.aangegeven===undefined)};
+}
+function suppletieAdvies(y,s){
+ const l=[],b=eur(Math.abs(s.rest));
+ if(!s.rest)l.push(s.rijen.some(r=>r.gedaan)?'Er is op dit moment geen suppletie nodig.':'Er zijn nog geen aangiften als gedaan gemarkeerd. Er is dus nog niets om mee te vergelijken.');
+ else if(Math.abs(s.rest)<=100000)l.push(`Verschil ${b} ${s.rest>0?'te betalen':'terug te vragen'}. Tot en met 1.000 euro is geen suppletie nodig: verwerk het in de eerstvolgende btw-aangifte.`);
+ else l.push(`Dien een suppletie in: ${b} ${s.rest>0?'te betalen':'terug te vragen'}. Doe dit binnen 8 weken nadat je het verschil hebt ontdekt.`+(s.rest>0?' Wacht met betalen op de naheffingsaanslag.':''));
+ if(s.open.length)l.push(`Voorlopig: nog niet aangegeven is ${s.open.map(r=>r.naam).join(', ')}.${s.memo?' De correcties via memoriaal kunnen nog mee in die aangifte. Vul daarna het werkelijk aangegeven bedrag in.':''}`);
+ if(s.onbekend.length)l.push(`Vul het aangegeven bedrag nog in voor ${s.onbekend.map(r=>r.naam).join(', ')}.`);
+ return l;
+}
 const boekJaren=()=>[...new Set([vandaag().slice(0,4),...regels.filter(x=>PREFIX[x.dagboek]).map(x=>x.datum.slice(0,4))])].sort().reverse();
 function btwLet(k){
- const t=tijdvak(k),l=[],n=regels.filter(x=>x.controle&&x.datum>=t.van&&x.datum<=t.tot).length,vr=regels.filter(x=>x.rek==='2000'&&!x.controle&&!x.delen&&!x.factuur&&['bank','kas'].includes(x.dagboek)&&x.datum>=t.van&&x.datum<=t.tot).length,s=suppletie(k);
+ const t=tijdvak(k),l=[],n=regels.filter(x=>x.controle&&x.datum>=t.van&&x.datum<=t.tot).length,vr=regels.filter(x=>x.rek==='2000'&&!x.controle&&!x.delen&&!x.factuur&&['bank','kas'].includes(x.dagboek)&&x.datum>=t.van&&x.datum<=t.tot).length,s=suppletieJaar(k.slice(0,4)).rest?suppletie(k):0;
  if(vandaag()<=t.tot)l.push('Dit tijdvak loopt nog. De cijfers kunnen nog veranderen.');
  if(n)l.push(`${n} document(en) staan op vraagposten. Die btw is nog niet meegeteld. Controleer ze in het Digitaal archief.`);
  if(vr)l.push(`${vr} bankmutatie(s) of kasboeking(en) staan nog op vraagposten.`);
- if(s)l.push(`Sinds de aangifte is het btw-bedrag ${eur(Math.abs(s))} ${s>0?'hoger':'lager'} geworden. Corrigeer dit met een suppletie. Een correctie tot en met 1.000 euro mag in je volgende aangifte.`);
+ if(s)l.push(`Sinds de aangifte is het btw-bedrag ${eur(Math.abs(s))} ${s>0?'hoger':'lager'} geworden. De totale suppletie van het jaar staat bij Jaarrekening. Een correctie tot en met 1.000 euro verwerk je in je volgende aangifte.`);
  return l;
 }
 function btwScherm(){
@@ -161,12 +180,12 @@ function jaarPunten(y,c){
  const boek=activaStaat(y).reduce((t,r)=>t+r[1][3],0),gb=Object.entries(c.nu).reduce((t,[k,v])=>t+(k<'0300'?v:0),0);punt(boek===gb,'Vaste activa sluiten aan op het grootboek',`Verschil ${euro(gb-boek)}. Voeg elke investering toe bij Vaste activa.`,'activa');
  const alles=[...omzetBtw(),...regels.filter(x=>x.dagboek==='inkoop'||x.soort==='kosten')],kw=[...new Set(alles.filter(x=>x.datum.startsWith(y)).map(x=>kwartaal(x.datum)))].sort(),open=kw.filter(k=>!ingediend(k)),nu_=open.filter(k=>vandaag()>tijdvak(k).tot);
  punt(!open.length&&kw.length,'Btw-aangiften gedaan',open.length?'Nog te doen: '+open.map(k=>'Q'+k.slice(-1)).join(', ')+'.':'Nog geen btw geboekt.','btw',{later:!nu_.length});
- const sup=(bedrijf.aangiftes||[]).filter(k=>k.startsWith(y)).map(k=>[k,suppletie(k)]).filter(q=>q[1]);punt(!sup.length,'Geen btw-verschil na de aangifte',sup.map(([k,v])=>`${tijdvak(k).naam}: ${eur(v)}`).join(', ')+'. Verwerk dit als suppletie of correctie.','btw');
- if(bedrijf.stelsel!=='kas'){const b=btwCijfers(y+'-01-01',eind),g=-j_som(y,BTWREK),v=g-(b.a5-b.b5);punt(!v,'Btw in het grootboek sluit aan op de aangiften',`Verschil ${euro(v)}, bijvoorbeeld door een memoriaalboeking.`,'kaart')}
+ const sup=suppletieJaar(y);punt(!sup.rest&&!sup.onbekend.length,'Suppletie btw',suppletieAdvies(y,sup).join(' '),'btw',{sup,houd:true});
+ if(bedrijf.stelsel!=='kas'){const b=btwCijfers(y+'-01-01',eind),v=-j_som(y,BTWREK)-(b.a5-b.b5);punt(!v,'Btw in het grootboek sluit aan op de facturen',`Verschil ${euro(v)}. Controleer de btw-rekeningen op de grootboekkaart.`,'kaart')}
  for(const[k,t,u,n]of HANDWERK)punt(!!w.klaar?.[k],t,u,n,{hand:k,later:!voorbij&&!w.klaar?.[k],houd:true});
  return l;
 }
-const j_som=(y,ks)=>journaal(y+'-12-31').reduce((s,x)=>s+(x.dagboek!=='begin'&&x.datum>=y+'-01-01'&&x.datum<=y+'-12-31'&&ks.includes(x.rek)&&!btwBetaling(x)?x.c:0),0);
+const j_som=(y,ks)=>journaal(y+'-12-31').reduce((s,x)=>s+(x.dagboek!=='begin'&&x.datum>=y+'-01-01'&&x.datum<=y+'-12-31'&&ks.includes(x.rek)&&x.dagboek!=='memoriaal'&&!btwBetaling(x)?x.c:0),0);
 function jaarStand(y){const c=jaarCijfers(journaal(y+'-12-31'),y,REK),p=jaarPunten(y,c);return{c,p,ok:p.filter(x=>x.status==='ok').length}}
 /* Btw per kwartaal en de aansluiting met de post omzetbelasting op de balans */
 function jaarBtw(y,c){
@@ -174,7 +193,11 @@ function jaarBtw(y,c){
  const kol=['','Q1','Q2','Q3','Q4',y],omzet=rub(2),bt=rub(3),saldo=q.reduce((t,x)=>t+x.a5-x.b5,0);
  const stand=s=>-BTWREK.reduce((t,k)=>t+(s[k]||0),0),begin=stand(c.oud),eind=stand(c.nu),betaald=-journaal(y+'-12-31').reduce((t,x)=>t+(x.datum>=y+'-01-01'&&x.datum<=y+'-12-31'&&btwBetaling(x)?x.c:0),0),rest=eind-begin-saldo-betaald;
  return[{kop:'Btw-specificatie'},{kol,rijen:[['Grondslag',[],'groep'],...omzet,['Btw',[],'groep'],...bt,rij('Verschuldigd (5a)',x=>x.a5,'som'),rij('Voorbelasting (5b)',x=>-x.b5||0),rij('Te betalen',x=>x.a5-x.b5,'totaal')]},
-  {kop:'Aansluiting btw met de balans'},{kol:['',y],rijen:[['Btw-schuld begin van het jaar',[begin]],['Btw volgens de aangiften van dit jaar',[saldo]],['Betaald aan (min) of ontvangen van de Belastingdienst',[betaald]],...(rest?[[bedrijf.stelsel==='kas'?'Btw op nog niet ontvangen facturen en overige verschillen':'Overige boekingen (memoriaal)',[rest]]]:[]),['Btw op de balans per 31 december (min = te vorderen)',[eind],'totaal']]}];
+  {kop:'Aansluiting btw met de balans'},{kol:['',y],rijen:[['Btw-schuld begin van het jaar',[begin]],['Btw volgens de aangiften van dit jaar',[saldo]],['Betaald aan (min) of ontvangen van de Belastingdienst',[betaald]],...(rest?[[bedrijf.stelsel==='kas'?'Btw op nog niet ontvangen facturen en overige verschillen':'Overige boekingen (memoriaal)',[rest]]]:[]),['Btw op de balans per 31 december (min = te vorderen)',[eind],'totaal']]},...suppletieDoc(y)];
+}
+function suppletieDoc(y){
+ const s=suppletieJaar(y),rij=[...s.rijen.map(r=>[r.naam,[r.nu,r.gedaan?r.aangegeven??'onbekend':'nog niet',r.aangegeven===undefined?'':r.verschil]]),...(s.memo?[['Btw-correcties via memoriaal, zoals privégebruik',['','',s.memo]]]:[]),...(s.al?[['Totaal verschil',['','',s.totaal],'som'],['Af: al ingediende suppletie',['','',-s.al]]]:[]),[s.rest<0?'Suppletie: terug te vragen':'Suppletie: te betalen',['','',Math.abs(s.rest)],'totaal']];
+ return[{kop:`Suppletieaangifte btw ${y}`},{kol:['','Boekhouding','Aangegeven','Verschil'],rijen:rij},{tekst:suppletieAdvies(y,s).join('\n')+'\nHet verschil zit al in de post omzetbelasting op de balans. De bedragen zijn in hele euro\'s, zoals in de aangifte.'}];
 }
 function jaarDoc(y,c){
  const v=y-1+'',begin=regels.some(x=>x.dagboek==='begin'&&x.datum.startsWith(y)),kol=['',`31-12-${y}`,begin?`01-01-${y}`:`31-12-${v}`],wk=['',y,v],w=c.wv,d=[],eind=y+'-12-31',nul=(r)=>r[0]||r[1];
@@ -201,7 +224,7 @@ function jaarrekening(){
  const stand=af?'Definitief: boekjaar is afgesloten':doen?`Concept: nog ${doen} ${doen===1?'punt':'punten'} te doen`:later?`Bij tot vandaag. Na 31-12 nog ${later} ${later===1?'punt':'punten'}`:'Klaar om af te sluiten',titel=`Jaarrekening ${y} ${bedrijf.naam||''}`.trim(),sub=`${af?'Definitief':'Concept'}, opgemaakt op ${nlDatum(vandaag())}, bedragen in euro's`,volg={doen:0,later:1,ok:2};
  $('inhoud').innerHTML=`<div class="balk">${veld('Boekjaar',`<select id="jry">${jaren.map(j=>`<option${j===y?' selected':''}>${j}</option>`).join('')}</select>`)}<button class="hoofd" id="jrp">Jaarrekening als PDF</button><button data-tab="afsluiten">Jaarafsluiting</button></div>
  <div class="stand"><b>${stand}</b><progress max="${p.length}" value="${ok}" aria-label="Voortgang"></progress><small>${ok} van ${p.length} controles in orde. Bijgewerkt met ${laatste.length} boekingen, inclusief afschrijving en transitorische posten t/m 31-12-${y}.</small></div>
- <details class="lijst"${doen?' open':''}><summary>Controlelijst voor 31-12</summary><ul>${p.slice().sort((a,b)=>volg[a.status]-volg[b.status]).map(x=>`<li class="${x.status}"><span class="lab ${x.status==='ok'?'':x.status==='doen'?'rood':'warn'}">${{ok:'In orde',doen:'Te doen',later:'Na 31-12'}[x.status]}</span><div><b>${x.titel}</b>${x.uitleg?`<br><small>${esc(x.uitleg)}</small>`:''}${x.bank?`<label class="afs">Saldo volgens afschrift<input data-bank="${x.bank}" inputmode="decimal" value="${w.bank?.[x.bank]!==undefined?komma(w.bank[x.bank]):''}"${dis}></label>`:''}${x.hand?`<label class="vink"><input type="checkbox" data-hand="${x.hand}"${x.status==='ok'?' checked':''}${dis}> Gedaan of niet van toepassing</label>`:''}</div>${x.status==='ok'?'':`<button data-naar="${x.naar}">Openen</button>`}</li>`).join('')}</ul></details>
+ <details class="lijst"${doen?' open':''}><summary>Controlelijst voor 31-12</summary><ul>${p.slice().sort((a,b)=>volg[a.status]-volg[b.status]).map(x=>`<li class="${x.status}"><span class="lab ${x.status==='ok'?'':x.status==='doen'?'rood':'warn'}">${{ok:'In orde',doen:'Te doen',later:'Na 31-12'}[x.status]}</span><div><b>${x.titel}</b>${x.uitleg?`<br><small>${esc(x.uitleg)}</small>`:''}${x.bank?`<label class="afs">Saldo volgens afschrift<input data-bank="${x.bank}" inputmode="decimal" value="${w.bank?.[x.bank]!==undefined?komma(w.bank[x.bank]):''}"${dis}></label>`:''}${x.sup?`<div class="sup">${x.sup.rijen.filter(q=>q.gedaan).map(q=>`<label class="afs">Aangegeven ${esc(q.naam)}<input data-sup="${q.k}" inputmode="text" value="${q.aangegeven===undefined?'':komma(q.aangegeven)}"></label>`).join('')}<label class="afs">Al ingediende suppletie<input data-supal inputmode="text" value="${x.sup.al?komma(x.sup.al):''}"></label></div><small>Terug te vragen bedragen vul je in met een min.</small>`:''}${x.hand?`<label class="vink"><input type="checkbox" data-hand="${x.hand}"${x.status==='ok'?' checked':''}${dis}> Gedaan of niet van toepassing</label>`:''}</div>${x.status==='ok'?'':`<button data-naar="${x.naar}">Openen</button>`}</li>`).join('')}</ul></details>
  <div class="papier"><h2>${esc(titel)}</h2><small>${sub}</small>${docHtml(jaarDoc(y,c))}</div>
  <form data-geen>${veld('Eigen toelichting in de jaarrekening (optioneel)',`<textarea id="jrt" rows="4" style="width:100%"${dis}>${esc(w.tekst)}</textarea>`)}</form>`;
  $('jry').onchange=e=>{jaarY=e.target.value;const s=$('periode');if(s.value){s.value=jaarY;if(s.selectedIndex<0)s.value='';jaarVorig=s.value}teken()};
@@ -210,5 +233,7 @@ function jaarrekening(){
  $('jrt').onchange=e=>naMeld({tekst:e.target.value},'Toelichting opgeslagen.');
  $('inhoud').querySelectorAll('[data-hand]').forEach(b=>b.onchange=()=>naMeld({klaar:{...w.klaar,[b.dataset.hand]:b.checked}},'Controlelijst bijgewerkt.'));
  $('inhoud').querySelectorAll('[data-bank]').forEach(b=>b.onchange=()=>{const v=b.value.trim()?cent(b.value):undefined;if(v===null){$('melding').textContent='Vul een geldig bedrag in.';return}const n={...w.bank};if(v===undefined)delete n[b.dataset.bank];else n[b.dataset.bank]=v;naMeld({bank:n},'Banksaldo opgeslagen.')});
+ $('inhoud').querySelectorAll('[data-sup],[data-supal]').forEach(b=>b.onchange=async()=>{const v=b.value.trim()?cent(b.value):undefined;if(v===null){$('melding').textContent='Vul een geldig bedrag in.';return}
+  const veld_=b.dataset.sup?'aangiftebedrag':'suppleties',n={...bedrijf[veld_]},k=b.dataset.sup||y;if(v===undefined)delete n[k];else n[k]=v;const s=scrollY;if(await bewaarBedrijf({...bedrijf,[veld_]:n})){teken();scrollTo(0,s);$('melding').textContent='Suppletie opnieuw berekend.'}});
  $('inhoud').querySelectorAll('[data-naar]').forEach(b=>b.onclick=()=>{const k=b.dataset.naar;if(k==='btw'){btwTijdvak='';btwVorig=null}tab=k;bewerk=null;formOpen='';bankModus='';if(k==='kaart')kaartRek='1200';teken();scrollTo(0,0)});
 }
