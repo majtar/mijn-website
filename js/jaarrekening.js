@@ -24,8 +24,14 @@ function jaarCijfers(j,y,REK){
  const bruto=min(plus(omzet,overig),inkoop),bedrijf_=min(bruto,kt),resultaat=min(plus(bedrijf_,baten),rente);
  const mut=(f,t=()=>true)=>-j.reduce((s,x)=>s+(x.datum>=a&&x.datum<=b&&x.dagboek!=='begin'&&f(x.rek)&&t(x.c)?x.c:0),0),prive=k=>k>='0600'&&k<'0700';
  const vermogen={begin:-som(oud,k=>isVermogen(k)||isResultaat(k)),resultaat:resultaat[0],stortingen:mut(prive,c=>c<0),opnamen:mut(prive,c=>c>0),overig:mut(k=>k>='0500'&&k<'0600'),eind:-som(nu,k=>isVermogen(k)||isResultaat(k))};
+ const priveRek=[...new Set(j.filter(x=>prive(x.rek)).map(x=>x.rek))].sort().map(k=>[k+' '+(REK[k]||''),mut(q=>q===k,c=>c>0),mut(q=>q===k,c=>c<0)]).filter(q=>q[1]||q[2]);
  const spec=f=>Object.keys({...jr,...vj}).filter(f).sort().map(k=>[k+' '+(REK[k]||''),(k[0]==='4'?1:-1)*(jr[k]||0),(k[0]==='4'?1:-1)*(vj[k]||0)]).filter(r=>r[1]||r[2]);
- return{activa,passiva,totA:totaal(activa),totP:totaal(passiva),wv:{omzet,overig,inkoop,bruto,kosten:kosten.filter(k=>k[1]||k[2]),kt,bedrijf:bedrijf_,baten,rente,resultaat},vermogen,specO:spec(k=>k>='8000'),specK:spec(k=>k[0]==='4'),nu,oud,jr};
+ return{activa,passiva,totA:totaal(activa),totP:totaal(passiva),wv:{omzet,overig,inkoop,bruto,kosten:kosten.filter(k=>k[1]||k[2]),kt,bedrijf:bedrijf_,baten,rente,resultaat},vermogen,priveRek,specO:spec(k=>k>='8000'),specK:spec(k=>k[0]==='4'),nu,oud,jr};
+}
+/* Kapitaalsvergelijking: winst afgeleid uit bezittingen en schulden, los van de winst-en-verliesrekening */
+function kapitaal(c){
+ const ev=i=>c.totA[i]-c.passiva.filter(g=>g.groep!=='Eigen vermogen').reduce((t,g)=>t+g.tot[i],0),eind=ev(0),begin=ev(1),v=c.vermogen,winst=eind-begin-v.opnamen-v.stortingen-v.overig;
+ return{eind,begin,winst,verschil:winst-c.wv.resultaat[0]};
 }
 /* Hele euro's, afgerond in het voordeel van de ondernemer */
 function rondAangifte(c){
@@ -42,11 +48,19 @@ function tijdvak(k){
  return{van:iso(new Date(Date.UTC(y,van-1,1))),tot:iso(new Date(Date.UTC(y,tot,0))),uiterlijk:q||m?iso(new Date(Date.UTC(y,tot+1,0))):`${y+1}-03-31`,naam:q?`${q[1]}e kwartaal ${y}`:m?`${MND[van-1]} ${y}`:`jaar ${y}`};
 }
 function btwCijfers(van,tot){
- const bij=x=>x.datum>=van&&x.datum<=tot,om=omzetBtw().filter(bij),ko=regels.filter(x=>bij(x)&&(x.dagboek==='inkoop'||x.soort==='kosten')),t=(l,f)=>l.reduce((s,x)=>s+f(x),0),nl=x=>!x.bs||x.bs==='nl',ex=x=>x.bedrag-btw(x);
- const v=(k,n,f,b=true)=>{const l=om.filter(f);return[k,n,t(l,ex),b?t(l,btw):null]},i=(k,n,bs)=>{const l=ko.filter(x=>x.bs===bs);return[k,n,t(l,x=>x.bedrag),t(l,vl)]},icp={};
+ const bij=x=>x.datum>=van&&x.datum<=tot,om=omzetBtw().filter(bij),ko=regels.filter(x=>bij(x)&&(x.dagboek==='inkoop'||x.soort==='kosten')),t=(l,f)=>l.reduce((s,x)=>s+f(x),0),nl=x=>!x.bs||x.bs==='nl',ex=x=>x.bedrag-btw(x),posten=[],post=(k,n,l,g,b)=>l.forEach(x=>posten.push({k,n,x,g:g(x),b:b?b(x):null}));
+ const v=(k,n,f,b=true)=>{const l=om.filter(f);post(k,n,l,ex,b&&btw);return[k,n,t(l,ex),b?t(l,btw):null]},i=(k,n,bs)=>{const l=ko.filter(x=>x.bs===bs);post(k,n,l,x=>x.bedrag,vl);return[k,n,t(l,x=>x.bedrag),t(l,vl)]},icp={};
  om.filter(x=>x.bs==='icl').forEach(x=>{const k=x.btwnr||x.oms||'Onbekend';icp[k]=(icp[k]||0)+x.bedrag});
- return{rijen:[v('1a','Leveringen/diensten belast met hoog tarief (21%)',x=>nl(x)&&x.btw===21),v('1b','Leveringen/diensten belast met laag tarief (9%)',x=>nl(x)&&x.btw===9),['1c','Overige tarieven, behalve 0%',0,0],['1d','Privégebruik',0,0],v('1e','Belast met 0% of niet bij u belast',x=>nl(x)&&x.btw===0||x.bs==='vnl',false),i('2a','Btw naar u verlegd (binnenland)','nlv'),v('3a','Leveringen naar landen buiten de EU',x=>x.bs==='exp',false),v('3b','Leveringen/diensten naar landen binnen de EU',x=>x.bs==='icl',false),['3c','Installatie/afstandsverkopen binnen de EU',0,null],i('4a','Leveringen/diensten uit landen buiten de EU','bui'),i('4b','Leveringen/diensten uit landen binnen de EU','eu')],
-  a5:t(om,btw)+t(ko,vl),b5:t(ko,btw)+t(ko,vl),icp,aantal:om.length+ko.length};
+ const uit={rijen:[v('1a','Leveringen/diensten belast met hoog tarief (21%)',x=>nl(x)&&x.btw===21),v('1b','Leveringen/diensten belast met laag tarief (9%)',x=>nl(x)&&x.btw===9),['1c','Overige tarieven, behalve 0%',0,0],['1d','Privégebruik',0,0],v('1e','Belast met 0% of niet bij u belast',x=>nl(x)&&x.btw===0||x.bs==='vnl',false),i('2a','Btw naar u verlegd (binnenland)','nlv'),v('3a','Leveringen naar landen buiten de EU',x=>x.bs==='exp',false),v('3b','Leveringen/diensten naar landen binnen de EU',x=>x.bs==='icl',false),['3c','Installatie/afstandsverkopen binnen de EU',0,null],i('4a','Leveringen/diensten uit landen buiten de EU','bui'),i('4b','Leveringen/diensten uit landen binnen de EU','eu')],
+  a5:t(om,btw)+t(ko,vl),b5:t(ko,btw)+t(ko,vl),icp,posten};
+ post('5b','Voorbelasting',ko.filter(x=>btw(x)||vl(x)),x=>x.bs==='douane'?0:vl(x)?x.bedrag:ex(x),x=>btw(x)+vl(x));return uit;
+}
+/* Betaling aan of teruggaaf van de Belastingdienst, via bank of kas */
+const btwBetaling=x=>{if(!BTWREK.includes(x.rek)||!['bank','kas'].includes(x.dagboek))return false;const b=regels.find(q=>q.id===x.id);return!['omzet','kosten'].includes(b?.soort)||b.rek===x.rek};
+function btwSpecificatie(c){
+ const d=[];for(const k of [...new Set(c.posten.map(q=>q.k))].sort()){const l=c.posten.filter(q=>q.k===k).sort((a,b)=>a.x.datum.localeCompare(b.x.datum)),som=f=>l.reduce((t,q)=>t+(q[f]||0),0);
+  d.push([k+'  '+l[0].n,[],'groep'],...l.map(({x,g,b})=>[[nlDatum(x.datum),x.nr,x.naam||x.oms].filter(Boolean).join('  '),[g,b??'']]),['Totaal '+k,[som('g'),l[0].b===null?'':som('b')],'som'])}
+ return d.length?[{nieuw:1},{kop:'Btw-specificatie per factuur'},{kol:['','Grondslag','Btw'],rijen:d},{tekst:'De specificatie is in centen. In de aangifte is per rubriek afgerond op hele euro\'s.'}]:[];
 }
 const btwSaldo=k=>{const t=tijdvak(k),c=btwCijfers(t.van,t.tot);return c.a5-c.b5};
 /* Een kwartaal is ook klaar als alle drie de maanden of het hele jaar zijn aangegeven */
@@ -89,7 +103,7 @@ function btwDoc(k){
  const doc=[{tekst:[`Bedrijf: ${bedrijf.naam||'-'}`,`Btw-identificatienummer: ${bedrijf.btwid||'-'}`,`Tijdvak: ${t.naam} (${nlDatum(t.van)} t/m ${nlDatum(t.tot)})`,`Uiterlijk indienen en betalen: ${nlDatum(t.uiterlijk)}`,`Btw-stelsel: ${bedrijf.stelsel==='kas'?'kasstelsel':'factuurstelsel'}`].join('\n')},{kol:['','Omzet','Omzetbelasting'],rijen}];
  if(Object.keys(c.icp).length)doc.push({kop:'Opgaaf ICP (apart indienen)'},{kol:['Btw-nummer afnemer','Bedrag'],rijen:Object.entries(c.icp).map(([n,v])=>[n,[v]])});
  const let_=btwLet(k);if(let_.length)doc.push({kop:'Let op'},{tekst:let_.join('\n')});
- doc.push({tekst:"Bedragen in hele euro's, in jouw voordeel afgerond. Dit is een hulpoverzicht en geen ingediende aangifte. Neem de bedragen over in Mijn Belastingdienst Zakelijk en controleer ze. Niet verwerkt: privégebruik (1d), KOR, OSS, beperkte aftrek en memoriaalboekingen."});
+ doc.push({tekst:"Bedragen in hele euro's, in jouw voordeel afgerond. Dit is een hulpoverzicht en geen ingediende aangifte. Neem de bedragen over in Mijn Belastingdienst Zakelijk en controleer ze. Niet verwerkt: privégebruik (1d), KOR, OSS, beperkte aftrek en memoriaalboekingen."},...btwSpecificatie(c));
  return doc;
 }
 function btwOpScherm(k){
@@ -112,7 +126,7 @@ async function docPdf(titel,sub,doc,bestand){
   if(b.nieuw){if(y>40)nieuw_();continue}
   if(b.kop){ruimte(24);y+=4;p.setFont('helvetica','bold');p.setFontSize(12);t(b.kop,20,y);p.setFontSize(10);p.setFont('helvetica','normal');y+=7;continue}
   if(b.tekst){for(const r of p.splitTextToSize(b.tekst,170)){ruimte(5);t(r,20,y);y+=5}y+=3;continue}
-  const n=b.kol.length-1,br=n>2?26:32,x=i=>190-(n-1-i)*br,vak=170-n*br-2,kop=()=>{p.setFontSize(8.5);p.setTextColor(90);b.kol.forEach((k,i)=>i?t(k,x(i-1),y,{align:'right'}):t(k,20,y));p.setTextColor(0);p.setFontSize(10);p.line(20,y+1.5,190,y+1.5);y+=6.5};
+  const n=b.kol.length-1,br=n>4?23:n>2?26:32,x=i=>190-(n-1-i)*br,vak=170-n*br-2,kop=()=>{p.setFontSize(8.5);p.setTextColor(90);b.kol.forEach((k,i)=>i?t(k,x(i-1),y,{align:'right'}):t(k,20,y));p.setTextColor(0);p.setFontSize(10);p.line(20,y+1.5,190,y+1.5);y+=6.5};
   ruimte(20);kop();
   for(const[naam,l,s]of b.rijen){const r=p.splitTextToSize(String(naam),s==='groep'?170:vak);if(y+r.length*5>278){nieuw_();kop()}
    if(s==='groep')y+=2;p.setFont('helvetica',s?'bold':'normal');if(s==='som'||s==='totaal')p.line(190-n*br+4,y-4,190,y-4);t(r,20,y);if(s!=='groep')l.forEach((c,i)=>t(bedragTekst(c),x(i),y,{align:'right'}));y+=r.length*5+(s==='totaal'?3:.6)}
@@ -136,6 +150,7 @@ const HANDWERK=[['voorraad','Voorraad en onderhanden werk opgenomen','Tel de voo
 function jaarPunten(y,c){
  const l=[],w=jaarWerk(y),eind=y+'-12-31',voorbij=vandaag()>eind,s=k=>c.nu[k]||0,punt=(goed,titel,uitleg,naar,x={})=>l.push({status:goed?'ok':x.later?'later':'doen',titel,uitleg:goed&&!x.houd?'':uitleg,naar,...x}),euro=n=>eur(Math.abs(n));
  punt(c.totA[0]===c.totP[0],'Balans is in evenwicht',`Verschil ${euro(c.totA[0]-c.totP[0])}. Controleer de kolommenbalans.`,'kolommen');
+ {const k=kapitaal(c);punt(!k.verschil,'Kapitaalsvergelijking sluit aan op de winst',`Verschil ${euro(k.verschil)}. Controleer de kolommenbalans.`,'kolommen')}
  const inJaar=x=>x.datum<=eind,ctl=regels.filter(x=>x.controle&&inJaar(x)).length,los=regels.filter(x=>x.dagboek==='inbox'&&!boekingVan(x)&&(/^\d{4}-\d\d-\d\d$/.test(x.gelezen?.datum||'')?x.gelezen.datum:x.datum)<=eind).length;
  punt(!ctl&&!los,'Alle documenten verwerkt',`${ctl} op vraagposten, ${los} nog niet geboekt.`,'inbox');
  const vr=regels.filter(x=>x.rek==='2000'&&!x.controle&&!x.delen&&!x.factuur&&inJaar(x)).length;punt(!vr&&(!s('2000')||ctl),'Vraagposten staan op nul',vr?`${vr} boeking(en) nog verwerken.`:`Saldo ${euro(s('2000'))}.`,'bank');
@@ -147,24 +162,34 @@ function jaarPunten(y,c){
  const alles=[...omzetBtw(),...regels.filter(x=>x.dagboek==='inkoop'||x.soort==='kosten')],kw=[...new Set(alles.filter(x=>x.datum.startsWith(y)).map(x=>kwartaal(x.datum)))].sort(),open=kw.filter(k=>!ingediend(k)),nu_=open.filter(k=>vandaag()>tijdvak(k).tot);
  punt(!open.length&&kw.length,'Btw-aangiften gedaan',open.length?'Nog te doen: '+open.map(k=>'Q'+k.slice(-1)).join(', ')+'.':'Nog geen btw geboekt.','btw',{later:!nu_.length});
  const sup=(bedrijf.aangiftes||[]).filter(k=>k.startsWith(y)).map(k=>[k,suppletie(k)]).filter(q=>q[1]);punt(!sup.length,'Geen btw-verschil na de aangifte',sup.map(([k,v])=>`${tijdvak(k).naam}: ${eur(v)}`).join(', ')+'. Verwerk dit als suppletie of correctie.','btw');
- if(bedrijf.stelsel!=='kas'){const b=btwCijfers(y+'-01-01',eind),g=-j_som(y,['1500','1650','1660']),v=g-(b.a5-b.b5);punt(!v,'Btw in het grootboek sluit aan op de aangiften',`Verschil ${euro(v)}, bijvoorbeeld door een memoriaalboeking.`,'kaart')}
+ if(bedrijf.stelsel!=='kas'){const b=btwCijfers(y+'-01-01',eind),g=-j_som(y,BTWREK),v=g-(b.a5-b.b5);punt(!v,'Btw in het grootboek sluit aan op de aangiften',`Verschil ${euro(v)}, bijvoorbeeld door een memoriaalboeking.`,'kaart')}
  for(const[k,t,u,n]of HANDWERK)punt(!!w.klaar?.[k],t,u,n,{hand:k,later:!voorbij&&!w.klaar?.[k],houd:true});
  return l;
 }
-const j_som=(y,ks)=>journaal(y+'-12-31').reduce((s,x)=>s+(x.dagboek!=='begin'&&x.datum>=y+'-01-01'&&x.datum<=y+'-12-31'&&ks.includes(x.rek)?x.c:0),0);
+const j_som=(y,ks)=>journaal(y+'-12-31').reduce((s,x)=>s+(x.dagboek!=='begin'&&x.datum>=y+'-01-01'&&x.datum<=y+'-12-31'&&ks.includes(x.rek)&&!btwBetaling(x)?x.c:0),0);
 function jaarStand(y){const c=jaarCijfers(journaal(y+'-12-31'),y,REK),p=jaarPunten(y,c);return{c,p,ok:p.filter(x=>x.status==='ok').length}}
+/* Btw per kwartaal en de aansluiting met de post omzetbelasting op de balans */
+function jaarBtw(y,c){
+ const q=[1,2,3,4].map(n=>{const t=tijdvak(`${y} Q${n}`);return btwCijfers(t.van,t.tot)}),rij=(naam,f,s)=>{const l=q.map(f);return[naam,[...l,l.reduce((a,b)=>a+b,0)],s]},rub=(i)=>q[0].rijen.map((r,n)=>rij(r[0]+' '+({'1a':'Omzet 21%','1b':'Omzet 9%','1e':'0% of verlegd','2a':'Naar mij verlegd','3a':'Uitvoer buiten EU','3b':'Verkoop binnen EU','4a':'Inkoop buiten EU','4b':'Inkoop binnen EU'}[r[0]]||r[1]),x=>x.rijen[n][i]||0)).filter(r=>r[1].some(Boolean));
+ const kol=['','Q1','Q2','Q3','Q4',y],omzet=rub(2),bt=rub(3),saldo=q.reduce((t,x)=>t+x.a5-x.b5,0);
+ const stand=s=>-BTWREK.reduce((t,k)=>t+(s[k]||0),0),begin=stand(c.oud),eind=stand(c.nu),betaald=-journaal(y+'-12-31').reduce((t,x)=>t+(x.datum>=y+'-01-01'&&x.datum<=y+'-12-31'&&btwBetaling(x)?x.c:0),0),rest=eind-begin-saldo-betaald;
+ return[{kop:'Btw-specificatie'},{kol,rijen:[['Grondslag',[],'groep'],...omzet,['Btw',[],'groep'],...bt,rij('Verschuldigd (5a)',x=>x.a5,'som'),rij('Voorbelasting (5b)',x=>-x.b5||0),rij('Te betalen',x=>x.a5-x.b5,'totaal')]},
+  {kop:'Aansluiting btw met de balans'},{kol:['',y],rijen:[['Btw-schuld begin van het jaar',[begin]],['Btw volgens de aangiften van dit jaar',[saldo]],['Betaald aan (min) of ontvangen van de Belastingdienst',[betaald]],...(rest?[[bedrijf.stelsel==='kas'?'Btw op nog niet ontvangen facturen en overige verschillen':'Overige boekingen (memoriaal)',[rest]]]:[]),['Btw op de balans per 31 december (min = te vorderen)',[eind],'totaal']]}];
+}
 function jaarDoc(y,c){
  const v=y-1+'',begin=regels.some(x=>x.dagboek==='begin'&&x.datum.startsWith(y)),kol=['',`31-12-${y}`,begin?`01-01-${y}`:`31-12-${v}`],wk=['',y,v],w=c.wv,d=[],eind=y+'-12-31',nul=(r)=>r[0]||r[1];
  const balans=(l,tot,naam)=>({kol,rijen:[...l.flatMap(g=>[[g.groep,[],'groep'],...g.rijen.map(r=>[r[0],r.slice(1)]),...(g.rijen.length>1?[['Totaal '+g.groep.toLowerCase(),g.tot,'som']]:[])]),['Totaal '+naam,tot,'totaal']]});
  d.push({kop:`Balans per 31 december ${y}: activa`},balans(c.activa,c.totA,'activa'),{kop:`Balans per 31 december ${y}: passiva`},balans(c.passiva,c.totP,'passiva'),{nieuw:1});
  d.push({kop:`Winst-en-verliesrekening ${y}`},{kol:wk,rijen:[['Netto-omzet',w.omzet],...(nul(w.overig)?[['Overige opbrengsten',w.overig]]:[]),['Inkoopwaarde van de omzet',w.inkoop.map(x=>-x||0)],['Brutomarge',w.bruto,'som'],...w.kosten.map(k=>[k[0],k.slice(1)]),['Totaal bedrijfskosten',w.kt,'som'],['Bedrijfsresultaat',w.bedrijf,'som'],...(nul(w.baten)?[['Financiële baten',w.baten]]:[]),...(nul(w.rente)?[['Rentelasten',w.rente.map(x=>-x||0)]]:[]),['Resultaat',w.resultaat,'totaal']]});
  const e=c.vermogen;d.push({kop:'Verloop eigen vermogen'},{kol:['',y],rijen:[['Eigen vermogen begin van het jaar',[e.begin]],['Resultaat boekjaar',[e.resultaat]],['Privéstortingen',[e.stortingen]],['Privéopnamen',[e.opnamen]],...(e.overig?[['Overige mutaties',[e.overig]]]:[]),['Eigen vermogen 31 december',[e.eind],'totaal']]});
+ const kv=kapitaal(c);d.push({kop:'Kapitaalsvergelijking'},{kol:['',y],rijen:[['Eigen vermogen 31 december (bezittingen min schulden)',[kv.eind]],['Af: eigen vermogen begin van het jaar',[-kv.begin||0]],['Toename van het vermogen',[kv.eind-kv.begin],'som'],...c.priveRek.filter(r=>r[1]).map(r=>['Bij: opname '+r[0],[-r[1]]]),...c.priveRek.filter(r=>r[2]).map(r=>['Af: storting '+r[0],[-r[2]]]),...(e.overig?[['Overige mutaties eigen vermogen',[-e.overig]]]:[]),['Winst volgens de kapitaalsvergelijking',[kv.winst],'som'],['Winst volgens de winst-en-verliesrekening',[w.resultaat[0]]],['Verschil (moet nul zijn)',[kv.verschil],'totaal']]});
  const pct=(a,b)=>b?(100*a/b).toLocaleString('nl-NL',{maximumFractionDigits:1})+'%':'-',vlot=c.activa.filter(g=>g.groep!=='Vaste activa').reduce((t,g)=>t+g.tot[0],0),kort=c.passiva.find(g=>g.groep==='Kortlopende schulden')?.tot[0]||0;
  d.push({kop:'Kerncijfers'},{kol:['',y],rijen:[['Brutomarge in % van de opbrengsten',[pct(w.bruto[0],w.omzet[0]+w.overig[0])]],['Resultaat in % van de opbrengsten',[pct(w.resultaat[0],w.omzet[0]+w.overig[0])]],['Solvabiliteit (eigen vermogen / balanstotaal)',[pct(e.eind,c.totP[0])]],['Werkkapitaal (vlottende activa min kortlopende schulden)',[vlot-kort]]]},{nieuw:1});
  d.push({kop:'Grondslagen'},{tekst:`Deze jaarrekening is opgesteld uit de administratie van ${bedrijf.naam||'de onderneming'}${bedrijf.kvk?` (KvK ${bedrijf.kvk})`:''}. Vaste activa staan tegen aanschafprijs min lineaire afschrijving. Vorderingen, schulden en liquide middelen staan tegen nominale waarde. Omzet en kosten horen bij het jaar waarop ze betrekking hebben. Alle bedragen zijn in euro's. Er is geen accountantscontrole toegepast.`});
  const tk=String(jaarWerk(y).tekst||'').trim();if(tk)d.push({kop:'Toelichting'},{tekst:tk});
  const st=activaStaat(y),som=i=>st.reduce((t,r)=>t+r[1][i],0);if(st.length)d.push({kop:'Verloop vaste activa'},{kol:['','Begin','Investering','Afschrijving','Eind'],rijen:[...st,['Totaal',[0,1,2,3].map(som),'totaal']]});
  for(const[dg,t]of[['verkoop','Debiteuren'],['inkoop','Crediteuren']]){const o=openstaand(dg,eind);if(o.length)d.push({kop:`${t} per 31 december`},{kol:['','Open'],rijen:[...o.map(({x,open})=>[`${nlDatum(x.datum)}  ${x.nr||''}  ${x.naam||''}`,[open]]),['Totaal',[o.reduce((s,q)=>s+q.open,0)],'totaal']]})}
+ d.push({nieuw:1},...jaarBtw(y,c));
  const spec=(t,l)=>l.length&&d.push({kop:t},{kol:wk,rijen:[...l.map(r=>[r[0],r.slice(1)]),['Totaal',[1,2].map(i=>l.reduce((s,r)=>s+r[i],0)),'totaal']]});spec('Specificatie opbrengsten',c.specO);spec('Specificatie kosten',c.specK);
  d.push({kop:'Fiscale winst (indicatie)'},{kol:['',y],rijen:fiscaal(y).regels.map((r,i,a)=>[r[0],[r[1]],i===a.length-1?'totaal':''])});
  return d;
