@@ -6,6 +6,6 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/server.mjs",
-    "test": "node --disable-warning=ExperimentalWarning --test server/server.test.mjs server/autopilot.test.mjs"
+    "test": "node --disable-warning=ExperimentalWarning --test server/server.test.mjs server/autopilot.test.mjs server/jaarrekening.test.mjs"
   }
 }
