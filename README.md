@@ -40,6 +40,7 @@ Overstappen vanuit de browserversie: download daar een back-up (Beheer, Back-up 
 - `index.html`, `css/`, `js/app.js`: de app
 - `js/autopilot.js`: facturen uitlezen, controleren en boeken
 - `js/jaarrekening.js`: jaarrekening, controlelijst en btw-aangifte
+- `js/landing.js`: landingspagina, daarna registreren of inloggen
 - `js/server.js`: koppeling met de server (account, opslag, documenten)
 - `config.js`: kiest browser- of servermodus; de server stuurt zijn eigen versie
 - `sw.js`, `manifest.webmanifest`, `icons/`: installeren als app en offline gebruik
@@ -56,4 +57,4 @@ Voeg je een bestand toe dat offline nodig is, zet het dan ook in `SCHIL` in `sw.
 
 ## Website automatisch bijwerken
 
-`.github/workflows/website.yml` draait bij elke push naar een `claude/`-branch. De robot controleert de code, zoekt naar testcijfers en draait de tests. Is alles goed, dan zet hij de versie op `main` en bouwt GitHub Pages de website opnieuw. Gaat er iets mis, dan blijft de website zoals hij is.
+`.github/workflows/website.yml` draait bij elke push naar een `claude/`-branch. De robot controleert de code, zoekt naar testcijfers en draait de tests. Is alles goed, dan zet hij de versie op `main` en bouwt GitHub Pages de website opnieuw. Gaat er iets mis, dan blijft de website zoals hij is. Staat er `[alleen test]` in het bericht van de laatste commit, dan wordt de versie niet geplaatst.

@@ -728,7 +728,7 @@ async function toonPdf(p,naam){
   st.textContent=''}catch(e){st.textContent='Voorbeeld tonen lukt niet. Gebruik Downloaden.'}
 }
 function handleiding(){
- const h=[['1. Eerste keer',[SERVER?'Maak een account en bewaar je herstelcode. Met Uitloggen sluit je de sessie op dit apparaat.':'Stel een wachtwoord in en bewaar je herstelcode. Met Uitloggen vergrendel je het scherm. Het wachtwoord versleutelt de gegevens niet: gebruik alleen een eigen apparaat.','Vul bij Beheer de Bedrijfsgegevens in (nodig voor facturen).','Vul bij Beheer de Beginbalans in (alleen voor het eerste boekjaar).','Leg klanten en leveranciers vast bij Relaties.','Kies bovenaan het boekjaar (2026 of 2027) of een kwartaal.','Kies bij Bedrijfsgegevens ook het btw-stelsel: factuur- of kasstelsel.']],
+ const h=[['1. Eerste keer',['Je komt eerst op de voorpagina. Klik op Account maken om je te registreren, of op Inloggen. Pas daarna zie je het pakket.',SERVER?'Vul je e-mailadres en een wachtwoord in en bewaar je herstelcode. Met Uitloggen sluit je de sessie op dit apparaat.':'Vul je e-mailadres en een wachtwoord in en bewaar je herstelcode. Je account werkt alleen in deze browser, met één account per browser. Met Uitloggen vergrendel je het scherm. Het wachtwoord versleutelt de gegevens niet: gebruik alleen een eigen apparaat.','Vul bij Beheer de Bedrijfsgegevens in (nodig voor facturen).','Vul bij Beheer de Beginbalans in (alleen voor het eerste boekjaar).','Leg klanten en leveranciers vast bij Relaties.','Kies bovenaan het boekjaar (2026 of 2027) of een kwartaal.','Kies bij Bedrijfsgegevens ook het btw-stelsel: factuur- of kasstelsel.']],
  ['App installeren en opslag',['Computer (Chrome of Edge): klik op het installatie-icoon in de adresbalk. iPhone: Deel, Zet op beginscherm. Android: menu, App installeren.',SERVER?'Je boekingen en documenten staan op de server. Je kunt op elk apparaat inloggen; er is een internetverbinding nodig.':'Je boekingen en documenten staan alleen in deze browser op dit apparaat. Wis je de browsergegevens, dan ben je ze kwijt. Download dus regelmatig een back-up.',SERVER?'Kom je van de versie in de browser? Download daar een back-up en zet hem hier terug bij Back-up en herstel. Documenten uit het archief upload je opnieuw.':'De app werkt ook zonder internet.']],
  ['Rekeningschema aanpassen',['Ga naar Beheer, Rekeningschema. Zoek een rekening op nummer of naam met het zoekveld.','Toevoegen: vul bovenaan een nieuw nummer van 4 cijfers en een naam in en klik op Opslaan.','Het nummer bepaalt de soort: 0100-0499 vaste activa, 0500-0699 eigen vermogen en privé, 0700-0899 voorzieningen en leningen, 1000-1199 kas en bank, 1200-1599 vorderingen, 1600-1999 schulden, 3000-3999 voorraad, 4000-4999 kosten, 8000-9999 opbrengsten.','Naam wijzigen: klik op Wijzig, pas de naam aan en klik op Opslaan. Met Standaardnaam zet je de oude naam terug.','Een eigen rekening kun je verwijderen zolang er niets op is geboekt.','Een extra bankrekening geef je een nummer tussen 1100 en 1199. Daarna kies je hem bij Bank.','Eigen rekeningen en namen gaan mee in de back-up.']],
  ['Assistent',['Open Assistent voor de actiepunten, gesorteerd op prioriteit.','Met Openen ga je direct naar de juiste plek.','Klik na het indienen van de btw-aangifte op Aangifte gedaan.','Je ziet hier ook hoe ver de jaarrekening is.']],
@@ -899,21 +899,22 @@ $('csv').onclick=async()=>{const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v)&&!/
 let slot=null;
 async function hash(w,zout){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(w),'PBKDF2',false,['deriveBits']);return [...new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(zout),iterations:150000},k,256))].join('.')}
 async function bewaarSlot(s){try{if(col)await col.doc('slot').set(s);else localStorage.setItem('zzp-slot',JSON.stringify(s));slot=s;return true}catch(e){return false}}
-function toonSlot(herstel){
- const nieuw=!slot||herstel,v=(t,n,a)=>veld(t,`<input name="${n}" type="password" required autocomplete="${a}">`);
- $('inhoud').innerHTML='';document.querySelector('main').hidden=true;$('slot').hidden=false;
- $('slot').innerHTML=`<form id="login"><h1>Nassau Boekhouding</h1>${herstel?veld('Herstelcode','<input name="code" required>'):''}${v(nieuw?'Kies een wachtwoord (min. 8 tekens)':'Wachtwoord','ww',nieuw?'new-password':'current-password')}${nieuw?v('Herhaal wachtwoord','ww2','new-password'):''}<button class="hoofd">${nieuw?'Wachtwoord instellen':'Inloggen'}</button><p id="fout" class="min" role="alert"></p>${slot?`<button type="button" id="vergeten">${herstel?'Terug':'Wachtwoord vergeten'}</button>`:''}</form>`;
- if(slot)$('vergeten').onclick=()=>toonSlot(!herstel);
- $('login').onsubmit=async e=>{e.preventDefault();e.stopPropagation();const f=Object.fromEntries(new FormData(e.target)),fout=t=>$('fout').textContent=t;
-  if(!nieuw)return await hash(f.ww,slot.zout)===slot.hash?open_():fout('Onjuist wachtwoord.');
-  if(herstel&&await hash(f.code.trim().toUpperCase(),slot.zout)!==slot.code)return fout('Onjuiste herstelcode.');
+/* Account in deze browser. soort: login, nieuw of herstel. Accounts van vroeger hebben geen e-mailadres. */
+function toonSlot(soort){
+ if(slot&&soort==='nieuw')soort='login';if(!slot)soort='nieuw';
+ const nieuw=soort==='nieuw',herstel=soort==='herstel',login=soort==='login',v=(t,n,a)=>veld(t,`<input name="${n}" type="password" required autocomplete="${a}">`),mail=nieuw||slot.email;
+ $('slot').innerHTML=`<form id="login"><h1>${{login:'Inloggen',nieuw:'Registreren',herstel:'Nieuw wachtwoord'}[soort]}</h1>${mail?veld('E-mail','<input name="email" type="email" required maxlength="200" autocomplete="username">'):''}${herstel?veld('Herstelcode','<input name="code" required autocomplete="off">'):''}${v(login?'Wachtwoord':'Kies een wachtwoord (min. 8 tekens)','ww',login?'current-password':'new-password')}${login?'':v('Herhaal wachtwoord','ww2','new-password')}<button class="hoofd">${{login:'Inloggen',nieuw:'Account maken',herstel:'Wachtwoord instellen'}[soort]}</button><p id="fout" class="min" role="alert"></p>${nieuw?'<p><small>Je account en gegevens blijven in deze browser. Er wordt geen e-mail verstuurd.</small></p>':`<button type="button" id="vergeten">${herstel?'Naar inloggen':'Wachtwoord vergeten'}</button>`}<button type="button" data-landing>Terug naar de voorpagina</button></form>`;
+ if(!nieuw)$('vergeten').onclick=()=>toonSlot(herstel?'login':'herstel');
+ $('login').onsubmit=async e=>{e.preventDefault();e.stopPropagation();const f=Object.fromEntries(new FormData(e.target)),fout=t=>$('fout').textContent=t,adres=String(f.email||'').trim().toLowerCase(),goedMail=!slot?.email||slot.email===adres;
+  if(login)return await hash(f.ww,slot.zout)===slot.hash&&goedMail?open_():fout(slot.email?'E-mail of wachtwoord klopt niet.':'Onjuist wachtwoord.');
+  if(herstel&&(!goedMail||await hash(f.code.trim().toUpperCase(),slot.zout)!==slot.code))return fout(slot.email?'E-mail of herstelcode klopt niet.':'Onjuiste herstelcode.');
   if(f.ww.length<8||f.ww!==f.ww2)return fout('Gebruik minimaal 8 tekens en vul twee keer hetzelfde in.');
-  const zout=crypto.randomUUID(),code=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
-  if(!await bewaarSlot({dagboek:'slot',zout,hash:await hash(f.ww,zout),code:await hash(code,zout)}))return fout('Opslaan lukte niet.');
+  const zout=crypto.randomUUID(),code=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase(),mail_=nieuw?adres:slot.email;
+  if(!await bewaarSlot({dagboek:'slot',...(mail_?{email:mail_}:{}),zout,hash:await hash(f.ww,zout),code:await hash(code,zout)}))return fout('Opslaan lukte niet.');
   $('slot').innerHTML=`<form><h1>Bewaar je herstelcode</h1><p><strong>${code}</strong></p><p>Je ziet deze code maar één keer. Je hebt hem nodig als je je wachtwoord vergeet.</p><button type="button" class="hoofd" id="verder">Ik heb de code bewaard</button></form>`;$('verder').onclick=open_};
 }
-function open_(){$('slot').hidden=true;$('slot').innerHTML='';document.querySelector('main').hidden=false;tab='home';bewerk=voor=nieuw=null;teken()}
-$('uit').onclick=()=>SERVER?uitloggen():toonSlot();
+function open_(){$('landing').hidden=true;$('slot').hidden=true;$('slot').innerHTML='';document.querySelector('main').hidden=false;tab='home';bewerk=voor=nieuw=null;teken()}
+$('uit').onclick=()=>SERVER?uitloggen():toonLanding(!slot);
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 teken();
 function verdeel(alle){slot=alle.find(x=>x.dagboek==='slot')||null;bedrijf=alle.find(x=>x.dagboek==='bedrijf')||{};logboek=alle.find(x=>x.dagboek==='logboek')?.items||[];regels=alle.filter(x=>!['slot','bedrijf','logboek'].includes(x.dagboek))}
@@ -922,6 +923,6 @@ if(SERVER)serverStart();else(async()=>{
   dl=c&&await c.use('downloads');assets=c&&await c.use('assets');sample=c&&await c.use('sample');if(!c){dl=lokaalDl;if(window.indexedDB)assets=lokaalArchief()}if(dl)$('csv').hidden=false;
   if(id){col=db.collection('data/users/'+id);const s=await col.get();regels=s.docs.map(d=>({...d.data()}));verdeel(regels);$('melding').textContent='Opgeslagen in je eigen account.'}
   else{try{regels=JSON.parse(localStorage.getItem(KEY))||[];slot=JSON.parse(localStorage.getItem('zzp-slot'));bedrijf=JSON.parse(localStorage.getItem('zzp-bedrijf'))||{};logboek=JSON.parse(localStorage.getItem('zzp-log'))||[]}catch(e){}$('melding').textContent='Opgeslagen in deze browser.'}
-  await nummerAlles();klaar=true;teken();toonSlot();
+  await nummerAlles();klaar=true;teken();toonLanding(!slot);
  }catch(e){$('slot').textContent=$('melding').textContent='Gegevens laden mislukt. Herlaad de pagina.'}
 })();

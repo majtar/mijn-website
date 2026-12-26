@@ -27,7 +27,7 @@ const serverCol={doc:id=>({set:r=>wijzig('PUT',id,r),delete:()=>wijzig('DELETE',
 const serverArchief={get:async id=>{const r=await fetch('_blob/'+encodeURIComponent(id));return r.ok?r.blob():null},upload:f=>api('POST','api/bestanden',f),delete:id=>api('DELETE','api/bestanden/'+encodeURIComponent(id))};
 async function serverStart(){
  dl=lokaalDl;$('csv').hidden=false;
- try{const ik=await api('GET','api/ik');ik.email?await serverLaden():toonAccount(ik.registratie?'nieuw':'login',ik.registratie)}
+ try{const ik=await api('GET','api/ik');ik.email?await serverLaden():toonLanding(ik.registratie)}
  catch(e){$('slot').textContent='Geen verbinding met de server. ';const b=document.createElement('button');b.textContent='Opnieuw proberen';b.onclick=()=>location.reload();$('slot').append(b)}
 }
 async function serverLaden(){
@@ -37,7 +37,7 @@ async function serverLaden(){
 async function uitloggen(){try{await wachtrij;await api('POST','api/uitloggen')}catch(e){if(e.status!==401){$('melding').textContent='Uitloggen lukte niet. Probeer het opnieuw.';return}}location.reload()}
 function toonAccount(soort,registratie){
  const login=soort==='login',herstel=soort==='herstel',ww=(t,n)=>veld(t,`<input name="${n}" type="password" required minlength="${login?1:10}" maxlength="200" autocomplete="${login?'current':'new'}-password">`);
- $('slot').innerHTML=`<form id="login"><h1>Nassau Boekhouding</h1>${veld('E-mail','<input name="email" type="email" required autocomplete="username">')}${herstel?veld('Herstelcode','<input name="code" required autocomplete="off">'):''}${ww(login?'Wachtwoord':'Kies een wachtwoord (min. 10 tekens)','wachtwoord')}${login?'':ww('Herhaal wachtwoord','ww2')}<button class="hoofd">${{login:'Inloggen',nieuw:'Account maken',herstel:'Wachtwoord instellen'}[soort]}</button><p id="fout" class="min" role="alert"></p>${login?'<button type="button" data-naar="herstel">Wachtwoord vergeten</button>':'<button type="button" data-naar="login">Naar inloggen</button>'}${registratie&&soort!=='nieuw'?'<button type="button" data-naar="nieuw">Account maken</button>':''}</form>`;
+ $('slot').innerHTML=`<form id="login"><h1>${{login:'Inloggen',nieuw:'Registreren',herstel:'Nieuw wachtwoord'}[soort]}</h1>${veld('E-mail','<input name="email" type="email" required autocomplete="username">')}${herstel?veld('Herstelcode','<input name="code" required autocomplete="off">'):''}${ww(login?'Wachtwoord':'Kies een wachtwoord (min. 10 tekens)','wachtwoord')}${login?'':ww('Herhaal wachtwoord','ww2')}<button class="hoofd">${{login:'Inloggen',nieuw:'Account maken',herstel:'Wachtwoord instellen'}[soort]}</button><p id="fout" class="min" role="alert"></p>${login?'<button type="button" data-naar="herstel">Wachtwoord vergeten</button>':'<button type="button" data-naar="login">Naar inloggen</button>'}${registratie&&soort!=='nieuw'?'<button type="button" data-naar="nieuw">Account maken</button>':''}<button type="button" data-landing>Terug naar de voorpagina</button></form>`;
  $('slot').querySelectorAll('[data-naar]').forEach(b=>b.onclick=()=>toonAccount(b.dataset.naar,registratie));
  $('login').onsubmit=async e=>{e.preventDefault();e.stopPropagation();const f=Object.fromEntries(new FormData(e.target)),knop=e.target.querySelector('.hoofd'),fout=t=>{knop.disabled=false;if($('fout'))$('fout').textContent=t};
   if(!login&&f.wachtwoord!==f.ww2)return fout('De wachtwoorden zijn niet gelijk.');
