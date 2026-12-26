@@ -91,3 +91,4 @@ td select[data-r],td select[data-post]{display:block;width:250px;max-width:60vw}
 .lvoet{background:#0a3038;color:#fff}.lvoet small{display:block;margin-top:40px;color:#b7cfcc;font-size:14px}
 #slot small{color:var(--zacht)}#slot form p{margin:0}#slot strong{font-size:19px;letter-spacing:.5px}
 @media(max-width:860px){.lhero{grid-template-columns:minmax(0,1fr)}.lhero svg{max-width:460px;margin:auto}.lstap{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:34px}}@media(max-width:560px){.lstap,.lvak{grid-template-columns:minmax(0,1fr)}.lstap{gap:26px;border-left:4px solid #0f6b63;padding-left:22px}.lstap li{border:0;padding:0}.lstap li::before{left:-33px;top:4px}#landing nav button{padding:8px 12px;min-height:44px;font-size:15px}.lkop svg{width:40vw}}
+#landing .lmeer{margin-top:32px;margin-bottom:0;padding-top:22px;border-top:2px solid #0f6b63}
